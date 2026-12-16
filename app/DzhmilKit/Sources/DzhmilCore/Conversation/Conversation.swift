@@ -113,7 +113,8 @@ public actor Conversation {
         generation += 1
         let gen = generation
         turnSnapshot = history
-        let system = sessionSystem ?? PromptBuilder.system(profile: profile(), language: s.language, color: s.color)
+        let system = sessionSystem ?? PromptBuilder.system(profile: profile(), language: s.language, color: s.color,
+                                                           trading: executor.offers(TradingStrategyTool.toolName))
         sessionSystem = system
         let content = PromptBuilder.userTurn(text, now: now(), timeZone: timeZone, remark: pendingRemark)
         pendingRemark = nil

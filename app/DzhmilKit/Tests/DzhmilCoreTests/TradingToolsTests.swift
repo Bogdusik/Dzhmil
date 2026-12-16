@@ -117,3 +117,42 @@ import Testing
         #expect(present.contains("trade_math"))
     }
 }
+
+@Suite struct TradingPromptTests {
+    func directory() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("dzhmil-\(UUID().uuidString)")
+    }
+
+    func collect(_ stream: AsyncStream<ConversationEvent>) async {
+        for await _ in stream {}
+    }
+
+    @Test func promptMentionsTheStrategyOnlyWhenAsked() {
+        let plain = PromptBuilder.system(profile: "")
+        #expect(plain == PromptBuilder.system(profile: "", trading: false))
+        #expect(!plain.contains("trading_strategy"))
+        let trading = PromptBuilder.system(profile: "", trading: true)
+        #expect(trading.contains("call trading_strategy first, then look_at_screen"))
+        #expect(trading.contains("inside their trading window"))
+        #expect(trading.contains("up to six sentences"))
+        #expect(trading.replacingOccurrences(of: PromptBuilder.tradingRule, with: "") == plain)
+    }
+
+    @Test func conversationTellsTheModelWhenTheStrategyToolIsOffered() async throws {
+        let dir = directory()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let store = StrategyStore(directory: dir)
+        try "rules".write(to: store.fileURL, atomically: true, encoding: .utf8)
+
+        for (tools, expected) in [(MacToolbox.all(timers: TimerStore(), strategy: store), true), (MacToolbox.all(timers: TimerStore()), false)] {
+            let executor = ToolExecutor(tools: tools, confirmer: ScriptedConfirmer(mode: .no))
+            #expect(executor.offers("trading_strategy") == expected)
+            let client = FakeChatClient([Fixtures.text("Hi.")])
+            let conversation = Conversation(client: client, executor: executor,
+                                            settings: { ConversationSettings(model: "claude-opus-5-5", effort: "low") },
+                                            profile: { "" })
+            await collect(await conversation.send("hello"))
+            #expect(client.requests[0].system.contains("call trading_strategy first") == expected)
+        }
+    }
+}
