@@ -54,7 +54,8 @@ struct TradingStrategyTool: SafeTool {
 
     let store: StrategyStore
     var now: @Sendable () -> Date = { Date() }
-    let name = "trading_strategy"
+    static let toolName = "trading_strategy"
+    let name = TradingStrategyTool.toolName
     let description = "Read the user's own trading strategy: their rules for levels, entries, stops, targets, risk and trading hours, with the current time in New York. Call it before you judge a trading chart, setup or trade idea, then look at the chart with look_at_screen."
     let inputSchema = Schema.object([:])
     var outputLimit: Int { StrategyStore.maxCharacters + 3000 }

@@ -32,6 +32,10 @@ public actor ToolExecutor {
         }
     }
 
+    public nonisolated func offers(_ name: String) -> Bool {
+        tools[name] != nil
+    }
+
     public nonisolated func readsUntrustedContent(_ name: String) -> Bool {
         tools[name]?.readsUntrustedContent ?? false
     }
