@@ -74,6 +74,7 @@ Dzhmil (from the Ukrainian word for "bumblebee") hovers over your windows, perch
 | **Asks to be updated** | When a new release is out, Dzhmil says so and opens the download page if you agree. |
 | **Your choice of AI** | Claude by default; ChatGPT, Gemini, OpenRouter or a free local model through Ollama in Settings. Paste any key and Dzhmil recognises the provider. |
 | **Speaks first, rarely** | A daily hello, a break reminder after two hours, a low-battery warning and your own timers. Never at night, in Quiet Mode or over a fullscreen app. |
+| **Reviews your chart** | Optional. Put your trading rules in `strategy.md` and ask "is this a setup?": it reads your rules, looks at the chart and goes through your checklist. R and position size come from exact maths, not guesses. Advice only: it never touches orders. |
 
 ## How it works
 
@@ -120,6 +121,15 @@ A ChatGPT Plus or Pro subscription is not an API key: OpenAI bills the API separ
 After an update macOS may ask to let Dzhmil read its saved key: enter your Mac password and click **Always Allow**. It asks because the app is not signed with an Apple Developer ID, so each new version looks like a different app. Microphone and Screen Recording access may need to be granted again for the same reason.
 
 Dzhmil uses your own API key, so you pay the provider directly for what you use; with Claude's default model and prompt caching a typical exchange costs around a cent, and you can switch to a cheaper model in Settings. Dzhmil is tuned for Claude: other models work, but pick one that supports tool calling and images, or pointing and screen questions won't work. The first voice request downloads the Whisper model (about 630 MB) into `~/Library/Application Support/Dzhmil/models`.
+
+## Trading strategy (optional)
+
+Save your own rules as Markdown in `~/Library/Application Support/Dzhmil/strategy.md` and restart Dzhmil. Two tools switch on:
+
+- `trading_strategy` hands the model your rules, a short review protocol and the current time in New York.
+- `trade_math` works out reward to risk, stop and target distance and whole contracts for a dollar risk, so numbers are never estimated.
+
+Then open the chart and ask, for example, "look at the chart, is this a setup?". Dzhmil checks your checklist item by item, says which timeframe to show next and gives one verdict: valid, wait, or skip. It gives advice only and never places, moves or closes orders. Chart reading needs a model with good vision: keep the default Claude model for this. Without the file, nothing changes.
 
 ## Build from source
 

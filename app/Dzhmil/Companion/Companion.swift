@@ -53,7 +53,8 @@ final class Companion {
             await MainActor.run { self?.requestHornet() ?? false }
         }
         let tools = MacToolbox.all(timers: timers, screen: SCKScreenCapturer(), beforeCapture: beforeCapture, pointer: pointer,
-                                   profile: profile, clipboard: PasteboardReader(), beforeClipboard: beforeClipboard, transform: transform)
+                                   profile: profile, clipboard: PasteboardReader(), beforeClipboard: beforeClipboard, transform: transform,
+                                   strategy: StrategyStore())
         return Conversation(client: client,
                             executor: ToolExecutor(tools: tools, confirmer: confirmer),
                             settings: { box.current.conversation },

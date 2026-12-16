@@ -8,6 +8,7 @@ public enum MacToolbox {
                            clipboard: (any ClipboardReader)? = nil,
                            beforeClipboard: @escaping @Sendable () async -> Bool = { true },
                            transform: (@Sendable () async -> Bool)? = nil,
+                           strategy: StrategyStore? = nil,
                            now: @escaping @Sendable () -> Date = { Date() }) -> [any Tool] {
         var tools: [any Tool] = [
             SystemStatusTool(),
@@ -28,6 +29,10 @@ public enum MacToolbox {
             tools.append(ForgetTool(profile: profile))
         }
         if let transform { tools.append(TransformTool(transform: transform)) }
+        if let strategy, strategy.exists {
+            tools.append(TradingStrategyTool(store: strategy, now: now))
+            tools.append(TradeMathTool())
+        }
         if let clipboard { tools.append(ReadClipboardTool(reader: clipboard, beforeRead: beforeClipboard)) }
         if let screen {
             let memory = ScreenshotMemory()
@@ -49,6 +54,10 @@ enum Schema {
 
     static func integer(_ description: String) -> JSONValue {
         ["type": "integer", "description": .string(description)]
+    }
+
+    static func number(_ description: String) -> JSONValue {
+        ["type": "number", "description": .string(description)]
     }
 }
 
