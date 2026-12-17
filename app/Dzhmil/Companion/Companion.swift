@@ -67,6 +67,7 @@ final class Companion {
     private(set) lazy var proactive = ProactiveDriver(companion: self)
     private(set) lazy var updates = UpdateDriver(companion: self)
     let hornet = HornetStage()
+    let shell = ShellStage()
     private(set) lazy var crab = CrabDirector(drone: director, hornet: hornet)
 
     private let recorder = AudioRecorder()
@@ -107,32 +108,53 @@ final class Companion {
 
     var isBusy: Bool {
         let bubbleBusy = model.bubble != nil && !replyFinished
-        return ![DroneState.hover, .flying, .sleeping].contains(stage.machine.state) || bubbleBusy || isListening || hornet.isActive
+        return ![DroneState.hover, .flying, .sleeping].contains(stage.machine.state) || bubbleBusy || isListening || isTransformed
     }
 
     var canTransform: Bool {
-        !hornet.isActive && !stage.isHidden && !stage.machine.quiet && !stage.machine.fullscreen
+        !isTransformed && !stage.isHidden && !stage.machine.quiet && !stage.machine.fullscreen
             && !stage.machine.pendingConfirmation && !isListening
     }
 
-    func transformIntoHornet() {
+    var isTransformed: Bool { hornet.isActive || shell.isActive }
+
+    func abortTransformation() {
+        hornet.abort()
+        shell.abort()
+    }
+
+    func endTransformation() {
+        hornet.returnHome()
+        shell.returnHome()
+    }
+
+    func transform() {
         guard canTransform else { return }
         show(nil)
+        if stage === crab {
+            let center = stage.center
+            stage.setTransformed(true)
+            shell.start(atFeet: CGPoint(x: center.x, y: center.y - CrabLayerView.crabRect.height / 2), look: settings.crabLook,
+                        soundOn: settings.hornetSound)
+            return
+        }
         guard let image = stage.renderImage() else { return }
         let center = stage.center
         stage.setTransformed(true)
         hornet.start(at: center, droneImage: image, soundOn: settings.hornetSound)
     }
 
-    func announceHornet() {
+    func announceTransformation() {
         guard canTransform else { return }
-        transformIntoHornet()
+        transform()
         speaker.pitch = Speaker.hornetPitch
-        speaker.enqueue(language.pick("I am Hornet. The sky is mine now!", "Я — Шершень. Теперь небо моё!"))
+        speaker.enqueue(assistant == .crab
+            ? language.pick("I am Shell. Nothing can stop me now!", "Я — Панцирь. Теперь меня не остановить!")
+            : language.pick("I am Hornet. The sky is mine now!", "Я — Шершень. Теперь небо моё!"))
     }
 
     private func requestHornet() -> Bool {
-        guard !hornet.isActive, !stage.isHidden, !stage.machine.quiet, !stage.machine.fullscreen else { return false }
+        guard !isTransformed, !stage.isHidden, !stage.machine.quiet, !stage.machine.fullscreen else { return false }
         hornetRequested = true
         speaker.pitch = Speaker.hornetPitch
         return true
@@ -151,6 +173,10 @@ final class Companion {
         confirmer.showBubble = { [weak self] in self?.show($0) }
         director.model.look = settings.look
         hornet.onFinished = { [weak self] in
+            self?.speaker.pitch = 1
+            self?.stage.setTransformed(false)
+        }
+        shell.onFinished = { [weak self] in
             self?.speaker.pitch = 1
             self?.stage.setTransformed(false)
         }
@@ -188,7 +214,7 @@ final class Companion {
             show(nil)
         }
         stage.chattiness = { [weak self] in self?.settings.chattiness ?? .normal }
-        stage.onGrounded = { [weak self] in self?.hornet.abort() }
+        stage.onGrounded = { [weak self] in self?.abortTransformation() }
     }
 
     private func unwire(_ stage: any CharacterStage) {
@@ -237,7 +263,7 @@ final class Companion {
         let next: any CharacterStage = character == .crab ? crab : director
         let old = stage
         guard next !== old else { return }
-        hornet.abort()
+        abortTransformation()
         interruptTurn()
         old.clearPointer()
         let hidden = old.isHidden
@@ -294,7 +320,7 @@ final class Companion {
 
     func setHidden(_ hidden: Bool) {
         if hidden {
-            hornet.abort()
+            abortTransformation()
             interruptTurn()
         }
         stage.setHidden(hidden)
@@ -302,7 +328,7 @@ final class Companion {
     }
 
     func show(_ bubble: Bubble?) {
-        if bubble != nil { hornet.abort() }
+        if bubble != nil { abortTransformation() }
         hideTask?.cancel()
         replyFinished = false
         model.bubble = bubble
@@ -328,7 +354,7 @@ final class Companion {
     func pttDown() {
         guard !gate.isDown, !stage.isHidden else { return }
         hornetLaunch?.cancel()
-        hornet.abort()
+        abortTransformation()
         switch AVAudioPermission.status {
         case .denied:
             say(language.pick("I need microphone access. Open System Settings → Privacy & Security → Microphone.", "Мне нужен доступ к микрофону. Открой «Системные настройки» → «Конфиденциальность и безопасность» → «Микрофон»."))
@@ -412,7 +438,7 @@ final class Companion {
     }
 
     func submitText(_ text: String) {
-        hornet.abort()
+        abortTransformation()
         if stage.machine.pendingConfirmation {
             if let yes = YesNoParser.parse(text) {
                 confirmer.resolve(yes, id: confirmer.currentID)
@@ -456,7 +482,7 @@ final class Companion {
 
     func openTextInput() {
         guard !stage.machine.pendingConfirmation else { return }
-        hornet.abort()
+        abortTransformation()
         show(.input)
     }
 
@@ -592,7 +618,7 @@ final class Companion {
                 speaker.pitch = 1
                 return
             }
-            transformIntoHornet()
+            transform()
         }
     }
 

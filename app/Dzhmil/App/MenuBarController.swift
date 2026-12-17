@@ -71,8 +71,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         sharingItem.state = ScreenPrivacy.isEnabled ? .on : .off
         crabItem.state = companion.settings.showFriend ? .on : .off
         for i in assistantItems { i.state = i.representedObject as? String == companion.assistant.rawValue ? .on : .off }
-        let flying = companion.hornet.isActive
-        hornetItem.title = flying ? "Transform Back" : "Transform into Hornet"
+        let flying = companion.isTransformed
+        hornetItem.title = flying ? "Transform Back" : companion.assistant == .crab ? "Tuck into Shell" : "Transform into Hornet"
         hornetItem.isEnabled = flying || companion.stage.isHidden || companion.canTransform
         screenItem.isHidden = CGPreflightScreenCaptureAccess()
         updateItem.title = companion.updates.available.map { "Update to \($0.version)…" } ?? "Check for Updates…"
@@ -99,15 +99,15 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     @objc private func toggleHornet() {
-        if companion.hornet.isActive {
-            companion.hornet.returnHome()
+        if companion.isTransformed {
+            companion.endTransformation()
             return
         }
         if companion.stage.isHidden {
             companion.setHidden(false)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [companion] in companion.announceHornet() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [companion] in companion.announceTransformation() }
         } else {
-            companion.announceHornet()
+            companion.announceTransformation()
         }
     }
 

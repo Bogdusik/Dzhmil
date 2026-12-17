@@ -222,7 +222,7 @@ struct SettingsView: View {
                 }
                 Toggle("Propeller sound", isOn: $model.settings.propellerSound)
                 Toggle("Step sound", isOn: $model.settings.crabStepSound)
-                Toggle("Hornet transformation sound", isOn: $model.settings.hornetSound)
+                Toggle("Transformation sound", isOn: $model.settings.hornetSound)
             }
             Section("System") {
                 Toggle("Open at login", isOn: Binding(get: { model.settings.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
