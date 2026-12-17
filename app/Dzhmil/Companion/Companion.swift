@@ -63,6 +63,7 @@ final class Companion {
     private(set) lazy var proactive = ProactiveDriver(companion: self)
     private(set) lazy var updates = UpdateDriver(companion: self)
     let hornet = HornetStage()
+    private(set) lazy var crab = CrabDirector(drone: director, hornet: hornet)
 
     private let recorder = AudioRecorder()
     private var gate = PushToTalkGate()
@@ -181,6 +182,7 @@ final class Companion {
         model.look = s.look
         director.pointer.color = s.droneColor
         director.hum.enabled = s.propellerSound
+        crab.setEnabled(s.showCrab)
     }
 
     func checkKey() async -> ChatError? {
