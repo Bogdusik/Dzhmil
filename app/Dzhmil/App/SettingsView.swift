@@ -127,10 +127,15 @@ final class SettingsModel {
 
 struct SettingsView: View {
     @Bindable var model: SettingsModel
+    @State private var lookCharacter: AssistantCharacter?
 
     private let modelTitles = ["claude-opus-5-5": "Claude Opus 5.5 (smartest)", "claude-sonnet-5-5": "Claude Sonnet 5.5", "claude-haiku-5-5": "Claude Haiku 5.5 (cheapest)",
                                "gpt-6.2-astra": "GPT-6.2 Astra (smartest)", "gpt-6.2-sol": "GPT-6.2 Sol", "gpt-6-luna": "GPT-6 Luna (cheapest)",
                                "openrouter/auto": "Auto (OpenRouter picks)"]
+    private var lookSelection: Binding<AssistantCharacter> {
+        Binding(get: { lookCharacter ?? model.settings.assistant }, set: { lookCharacter = $0 })
+    }
+
     private let effortTitles = ["low": "Quick", "medium": "Balanced", "high": "Thorough"]
 
     var body: some View {
@@ -141,22 +146,30 @@ struct SettingsView: View {
                 }
                 Toggle("Show friend", isOn: $model.settings.showFriend)
             }
-            Section("Dzhmil") {
-                DroneView(state: .hover, bankDegrees: 0, look: model.settings.look)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityHidden(true)
-                ColorRow(title: "Body", presets: DroneColorPreset.all, color: $model.settings.droneColor)
-                ColorRow(title: "Arms", presets: DroneColorPreset.parts, color: $model.settings.armColor)
-                ColorRow(title: "Propellers", presets: DroneColorPreset.parts, color: $model.settings.propellerColor)
+            Section("Look") {
+                Picker("Character", selection: lookSelection) {
+                    ForEach(AssistantCharacter.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                switch lookSelection.wrappedValue {
+                case .drone:
+                    DroneView(state: .hover, bankDegrees: 0, look: model.settings.look)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityHidden(true)
+                    ColorRow(title: "Body", presets: DroneColorPreset.all, color: $model.settings.droneColor)
+                    ColorRow(title: "Arms", presets: DroneColorPreset.parts, color: $model.settings.armColor)
+                    ColorRow(title: "Propellers", presets: DroneColorPreset.parts, color: $model.settings.propellerColor)
+                case .crab:
+                    CrabView(state: .idle, look: model.settings.crabLook)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityHidden(true)
+                    ColorRow(title: "Shell", presets: DroneColorPreset.all, color: $model.settings.crabShellColor)
+                    ColorRow(title: "Claws", presets: DroneColorPreset.all, color: $model.settings.crabClawColor)
+                    ColorRow(title: "Legs", presets: DroneColorPreset.parts, color: $model.settings.crabLegColor)
+                }
             }
-            Section("Krabik") {
-                CrabView(state: .idle, look: model.settings.crabLook)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityHidden(true)
-                ColorRow(title: "Shell", presets: DroneColorPreset.all, color: $model.settings.crabShellColor)
-                ColorRow(title: "Claws", presets: DroneColorPreset.all, color: $model.settings.crabClawColor)
-                ColorRow(title: "Legs", presets: DroneColorPreset.parts, color: $model.settings.crabLegColor)
-            }
+            .onChange(of: model.settings.assistant) { lookCharacter = nil }
             Section("Language") {
                 Picker("Dzhmil speaks", selection: $model.settings.language) {
                     ForEach(Language.allCases) { Text($0.title).tag($0) }
