@@ -9,6 +9,7 @@ final class CrabLayerView: NSView {
     static let canvas = CrabSprite.Cell(col: 40, row: 36)
     static let spriteOrigin = CrabSprite.Cell(col: 6, row: 22)
     static let crabHeight: CGFloat = 56
+    static let paperOrigin = CrabSprite.Cell(col: 22, row: -2)
 
     static var size: CGSize {
         CGSize(width: CGFloat(canvas.col) * CrabSprite.pixel, height: CGFloat(canvas.row) * CrabSprite.pixel)
@@ -23,28 +24,68 @@ final class CrabLayerView: NSView {
         return CGPoint(x: size.width / 2, y: size.height - CGFloat(row) * CrabSprite.pixel)
     }
 
+    static func feetY(for orientation: CrabPose.Orientation) -> CGFloat {
+        orientation == .ceiling ? size.height - feetY : feetY
+    }
+
+    static func crabRect(for orientation: CrabPose.Orientation) -> CGRect {
+        guard orientation == .ceiling else { return crabRect }
+        var r = crabRect
+        r.origin.y = size.height - crabRect.maxY
+        return r
+    }
+
+    static func eyesPoint(for orientation: CrabPose.Orientation) -> CGPoint {
+        orientation == .ceiling ? CGPoint(x: eyesPoint.x, y: size.height - eyesPoint.y) : eyesPoint
+    }
+
+    static func clawTip(right: Bool) -> CGPoint {
+        let origin = CrabSprite.clawOrigin(right: right)
+        let col = CGFloat(spriteOrigin.col + origin.col) + 3
+        let row = CGFloat(spriteOrigin.row + origin.row)
+        return CGPoint(x: col * CrabSprite.pixel, y: size.height - row * CrabSprite.pixel)
+    }
+
     var onDrag: ((CrabDrag, CGPoint) -> Void)?
+    var onClick: ((Int) -> Void)?
 
     private let canvasLayer = CALayer()
     private let action = CALayer()
     private let crab = CALayer()
     private let legs = CALayer()
     private let shell = CALayer()
+    private let paper = CALayer()
+    private let flash = CALayer()
     private var claws: [CALayer] = []
     private var eyes: [CALayer] = []
     private var eyesOpen: [CALayer] = []
     private var eyesSquint: [CALayer] = []
     private var eyesClosed: [CALayer] = []
+    private var eyesWide: [CALayer] = []
     private let zzz = CALayer()
-    private var pupils: [CrabSprite.Cell] = [CrabSprite.pupil(looking: .zero, leftEye: true), CrabSprite.pupil(looking: .zero, leftEye: false)]
+    private var tracked: [CrabSprite.Cell] = [CrabSprite.pupil(looking: .zero, leftEye: true), CrabSprite.pupil(looking: .zero, leftEye: false)]
     private var images: [CrabSprite.Grid: CGImage] = [:]
+    private var palette = CrabSprite.palette
     private var currentPose: CrabPose?
+    private var pointingSide: Int?
+    private var stretch = 0
     private var downAt: CGPoint?
     private var dragging = false
     private let zoom: CGFloat
 
-    init(scale: CGFloat = 1) {
+    var look = CrabLook() {
+        didSet {
+            guard look != oldValue else { return }
+            palette = CrabSprite.palette(for: look)
+            images.removeAll()
+            refresh()
+        }
+    }
+
+    init(scale: CGFloat = 1, look: CrabLook = CrabLook()) {
         zoom = scale
+        self.look = look
+        palette = CrabSprite.palette(for: look)
         super.init(frame: CGRect(origin: .zero, size: CGSize(width: Self.size.width * scale, height: Self.size.height * scale)))
         wantsLayer = true
         layer?.isGeometryFlipped = true
@@ -73,7 +114,11 @@ final class CrabLayerView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        if dragging { onDrag?(.ended, NSEvent.mouseLocation) }
+        if dragging {
+            onDrag?(.ended, NSEvent.mouseLocation)
+        } else if downAt != nil {
+            onClick?(event.clickCount)
+        }
         dragging = false
         downAt = nil
     }
@@ -83,7 +128,8 @@ final class CrabLayerView: NSView {
         canvasLayer.bounds = CGRect(x: 0, y: 0, width: Self.canvas.col, height: Self.canvas.row)
         canvasLayer.anchorPoint = .zero
         canvasLayer.position = .zero
-        canvasLayer.transform = CATransform3DMakeScale(CrabSprite.pixel * zoom, CrabSprite.pixel * zoom, 1)
+        silence(canvasLayer)
+        setOrientation(.ground)
         root.addSublayer(canvasLayer)
         for l in [action, crab] {
             l.bounds = .zero
@@ -104,22 +150,34 @@ final class CrabLayerView: NSView {
             silence(eye)
             crab.addSublayer(eye)
             eyes.append(eye)
-            let open = CALayer(), squint = CALayer(), closed = CALayer()
+            let open = CALayer(), squint = CALayer(), closed = CALayer(), wide = CALayer()
             for (l, frame) in [(open, CrabSprite.Eye.open(pupil: CrabSprite.Cell(col: 0, row: 1))), (squint, .squint), (closed, .closed)] {
                 place(l, CrabSprite.eye(frame), at: CrabSprite.Cell(col: 0, row: 0), in: eye)
             }
+            place(wide, CrabSprite.eye(.wide(pupil: CrabSprite.Cell(col: 0, row: 1))), at: CrabSprite.Cell(col: 0, row: -1), in: eye)
+            wide.opacity = 0
             eyesOpen.append(open)
             eyesSquint.append(squint)
             eyesClosed.append(closed)
+            eyesWide.append(wide)
         }
         for right in [false, true] {
             let claw = CALayer()
             place(claw, CrabSprite.claw(.rest, right: right), at: CrabSprite.clawOrigin(right: right))
             claws.append(claw)
         }
+        place(paper, CrabSprite.paper, at: Self.paperOrigin)
+        paper.isHidden = true
         place(zzz, CrabSprite.zzz, at: CrabSprite.Cell(col: 21, row: -3))
         zzz.opacity = 0.8
-        updatePupils()
+        flash.anchorPoint = .zero
+        flash.bounds = canvasLayer.bounds
+        flash.position = .zero
+        flash.backgroundColor = NSColor.white.cgColor
+        flash.opacity = 0
+        silence(flash)
+        canvasLayer.addSublayer(flash)
+        updateEyes()
     }
 
     private func point(_ cell: CrabSprite.Cell) -> CGPoint {
@@ -142,10 +200,15 @@ final class CrabLayerView: NSView {
         (parent ?? crab).addSublayer(layer)
     }
 
+    private func setContents(_ layer: CALayer, _ grid: CrabSprite.Grid) {
+        layer.bounds = CGRect(x: 0, y: 0, width: grid.first?.count ?? 0, height: grid.count)
+        layer.contents = image(grid)
+    }
+
     private func image(_ grid: CrabSprite.Grid) -> CGImage? {
         if let cached = images[grid] { return cached }
         let width = grid.first?.count ?? 0, height = grid.count
-        guard width > 0, let provider = CGDataProvider(data: Data(CrabSprite.rgba(grid)) as CFData),
+        guard width > 0, let provider = CGDataProvider(data: Data(CrabSprite.rgba(grid, palette: palette)) as CFData),
               let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
@@ -158,14 +221,45 @@ final class CrabLayerView: NSView {
         image(CrabSprite.claw(frame, right: index == 1))
     }
 
+    private func setOrientation(_ orientation: CrabPose.Orientation) {
+        let k = CrabSprite.pixel * zoom
+        if orientation == .ceiling {
+            canvasLayer.transform = CATransform3DMakeScale(k, -k, 1)
+            canvasLayer.position = CGPoint(x: 0, y: Self.size.height * zoom)
+        } else {
+            canvasLayer.transform = CATransform3DMakeScale(k, k, 1)
+            canvasLayer.position = .zero
+        }
+    }
+
+    func setPointing(side: Int?) {
+        guard side != pointingSide else { return }
+        pointingSide = side
+        refresh()
+    }
+
+    private func refresh() {
+        guard let pose = currentPose else { return }
+        currentPose = nil
+        apply(pose: pose)
+    }
+
     func apply(pose p: CrabPose) {
         guard p != currentPose else { return }
         currentPose = p
         CATransaction.begin()
         CATransaction.setDisableActions(true)
 
+        setOrientation(p.orientation)
         shell.contents = image(CrabSprite.shell(happy: p.happyMouth))
-        for i in eyes.indices {
+        setLoop(shell, "talk", p.talking
+                ? discrete("contents", [image(CrabSprite.shell(happy: false, open: true)) as Any, image(CrabSprite.shell(happy: false)) as Any], 0.32) : nil)
+
+        stretch = p.stalksUp ? 1 : 0
+        for (i, eye) in eyes.enumerated() {
+            eye.position = CGPoint(x: CrabSprite.eyeOrigins[i].col, y: CrabSprite.eyeOrigins[i].row - stretch + (p.droopy ? 1 : 0))
+            setContents(eyesSquint[i], CrabSprite.eye(.squint, stretch: stretch))
+            setContents(eyesClosed[i], CrabSprite.eye(.closed, stretch: stretch))
             eyesOpen[i].isHidden = p.eyes != .open
             eyesSquint[i].isHidden = p.eyes != .squint
             eyesClosed[i].isHidden = p.eyes == .squint
@@ -173,15 +267,17 @@ final class CrabLayerView: NSView {
             setLoop(eyesOpen[i], "blink", p.eyes == .open ? blink(closed: false) : nil)
             setLoop(eyesClosed[i], "blink", p.eyes == .open ? blink(closed: true) : nil)
         }
+        updateEyes()
 
-        let frames: [CrabSprite.Claw] = switch p.claws {
+        var frames: [CrabSprite.Claw] = switch p.claws {
         case .rest, .clap, .tap: [.rest, .rest]
-        case .half: [.half, .half]
-        case .hold: [.raisedOpen, .raisedOpen]
         case .wave: [.rest, .raised]
         case .folded: [.folded, .folded]
         case .open: [.open, .open]
+        case .half: [.half, .half]
+        case .hold: [.raisedOpen, .raisedOpen]
         }
+        if let side = pointingSide { frames[side] = .raised }
         for (i, layer) in claws.enumerated() {
             layer.contents = claw(frames[i], i)
             let clap: CAAnimation? = p.claws == .clap
@@ -192,10 +288,13 @@ final class CrabLayerView: NSView {
             setLoop(layer, "snip", p.claws == .open && p.legs == .wiggle
                     ? discrete("contents", [claw(.open, i) as Any, claw(.closed, i) as Any], 0.28) : nil)
         }
-        setLoop(claws[1], "wave", p.claws == .wave
+        setLoop(claws[1], "wave", p.claws == .wave && pointingSide == nil
                 ? discrete("contents", [claw(.raised, 1) as Any, claw(.raisedOpen, 1) as Any], 0.5) : nil)
+        setLoop(claws[1], "tap", p.claws == .tap && pointingSide == nil
+                ? discrete("contents", [claw(.open, 1) as Any, claw(.closed, 1) as Any], 2.0 / 3) : nil)
+        paper.isHidden = !p.paper
 
-        legs.contents = image(CrabSprite.legs(0))
+        legs.contents = image(CrabSprite.legs(0, spread: p.legs == .spread))
         let legFrames = [image(CrabSprite.legs(0)) as Any, image(CrabSprite.legs(1)) as Any]
         let walk: CAAnimation? = switch p.legs {
         case .still, .spread: nil
@@ -233,21 +332,55 @@ final class CrabLayerView: NSView {
             }
         case .bubbles(let count):
             for i in 0..<count { floatBubble(delay: Double(i) * 0.3) }
-        case .smile, .fastSway, .wideEyes, .jumpBack, .tapClaw, .sway, .yawn, .doubleSnip:
-            break
+        case .smile:
+            shell.add(discrete("contents", [image(CrabSprite.shell(happy: true)) as Any], 1.2), forKey: "smile")
+        case .fastSway:
+            action.add(discrete("transform.translation.x", [-1, 1, -1, 1, -1, 1, -1, 1, 0], 1.2), forKey: "fastSway")
+        case .sway:
+            action.add(discrete("transform.translation.x", [-1, 0, 1, 0], 1.6), forKey: "tilt")
+        case .wideEyes:
+            for (i, wide) in eyesWide.enumerated() {
+                wide.contents = image(CrabSprite.eye(.wide(pupil: tracked[i])))
+                wide.add(discrete("opacity", [1], 0.8), forKey: "wide")
+                eyesOpen[i].add(discrete("opacity", [0], 0.8), forKey: "wide")
+            }
+        case .jumpBack:
+            action.add(group([discrete("transform.translation.x", [-1, -2, -3, -3, -2, -1, 0], 0.6),
+                              discrete("transform.translation.y", [-2, -3, -3, -2, -1, 0, 0], 0.6)], 0.6), forKey: "jumpBack")
+        case .tapClaw:
+            claws[1].add(discrete("contents", [claw(.open, 1) as Any, claw(.closed, 1) as Any, claw(.open, 1) as Any, claw(.closed, 1) as Any], 1.4),
+                         forKey: "tapOnce")
+        case .yawn:
+            shell.add(discrete("contents", [image(CrabSprite.shell(happy: false, open: true)) as Any], 1.2), forKey: "yawn")
+        case .doubleSnip:
+            for i in claws.indices {
+                claws[i].add(discrete("contents", [claw(.open, i) as Any, claw(.closed, i) as Any, claw(.open, i) as Any, claw(.closed, i) as Any], 0.5),
+                             forKey: "snipTwice")
+            }
         }
+    }
+
+    func playFlash() {
+        let a = CAKeyframeAnimation(keyPath: "opacity")
+        a.values = [0.9, 0]
+        a.duration = 0.25
+        flash.add(a, forKey: "flash")
+        play(.doubleSnip)
     }
 
     func setPupils(_ offset: CGVector) {
         let next = [CrabSprite.pupil(looking: offset, leftEye: true), CrabSprite.pupil(looking: offset, leftEye: false)]
-        guard next != pupils else { return }
-        pupils = next
-        updatePupils()
+        guard next != tracked else { return }
+        tracked = next
+        updateEyes()
     }
 
-    private func updatePupils() {
+    private func updateEyes() {
+        let up = currentPose?.pupilsUp == true
         for (i, open) in eyesOpen.enumerated() {
-            open.contents = image(CrabSprite.eye(.open(pupil: pupils[i])))
+            var cell = tracked[i]
+            if up { cell.row = 0 }
+            setContents(open, CrabSprite.eye(.open(pupil: cell), stretch: stretch))
         }
     }
 
@@ -317,19 +450,33 @@ struct CrabEffectRequest: Equatable {
 }
 
 struct CrabView: NSViewRepresentable {
-    let state: CrabState
+    let pose: CrabPose
     var effect: CrabEffectRequest? = nil
     var pupils: CGVector = .zero
     var scale: CGFloat = 1
+    var look = CrabLook()
+
+    init(state: CrabState, effect: CrabEffectRequest? = nil, pupils: CGVector = .zero, scale: CGFloat = 1, look: CrabLook = CrabLook()) {
+        self.init(pose: CrabPose.pose(for: state), effect: effect, pupils: pupils, scale: scale, look: look)
+    }
+
+    init(pose: CrabPose, effect: CrabEffectRequest? = nil, pupils: CGVector = .zero, scale: CGFloat = 1, look: CrabLook = CrabLook()) {
+        self.pose = pose
+        self.effect = effect
+        self.pupils = pupils
+        self.scale = scale
+        self.look = look
+    }
 
     func makeNSView(context: Context) -> CrabLayerView {
-        let v = CrabLayerView(scale: scale)
-        v.apply(pose: CrabPose.pose(for: state))
+        let v = CrabLayerView(scale: scale, look: look)
+        v.apply(pose: pose)
         return v
     }
 
     func updateNSView(_ view: CrabLayerView, context: Context) {
-        view.apply(pose: CrabPose.pose(for: state))
+        view.look = look
+        view.apply(pose: pose)
         view.setPupils(pupils)
         if let effect, effect.id != context.coordinator.lastEffect {
             context.coordinator.lastEffect = effect.id

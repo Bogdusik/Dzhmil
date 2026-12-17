@@ -47,6 +47,7 @@ final class Companion {
             await MainActor.run { () -> Bool in
                 guard let self, !self.stage.isHidden else { return false }
                 self.show(.text(self.language.pick("Looking at what you copied…", "Смотрю, что в буфере обмена…")))
+                self.stage.setHoldingPaper(true)
                 return true
             }
         }
@@ -224,7 +225,10 @@ final class Companion {
         hideTask?.cancel()
         replyFinished = false
         model.bubble = bubble
-        if bubble == nil { stage.clearPointer() }
+        if bubble == nil {
+            stage.clearPointer()
+            stage.setHoldingPaper(false)
+        }
         let panel = stage.panel
         switch bubble {
         case .input?, .onboardingKey?:

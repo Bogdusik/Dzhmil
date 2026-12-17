@@ -26,6 +26,7 @@ protocol CharacterStage: AnyObject {
     func clearPointer()
     func renderImage() -> NSImage?
     func setMotionSound(_ on: Bool)
+    func setHoldingPaper(_ on: Bool)
     func start()
     func stop()
 }

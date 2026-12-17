@@ -61,6 +61,8 @@ final class DroneDirector: CharacterStage {
         hum.enabled = on
     }
 
+    func setHoldingPaper(_ on: Bool) {}
+
     func renderImage() -> NSImage? {
         let portrait = DroneLayerView(width: DroneView.width, look: model.look)
         portrait.apply(state: .hover)
