@@ -67,7 +67,7 @@ final class SettingsModel {
     var version: String { companion.updates.current.description }
 
     func checkForUpdates() {
-        if companion.director.isHidden { companion.setHidden(false) }
+        if companion.stage.isHidden { companion.setHidden(false) }
         companion.updates.checkNow()
     }
 

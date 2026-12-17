@@ -35,10 +35,14 @@ final class CompanionViewModel {
     func play(_ g: DroneGesture) {
         gestureCounter += 1
         gesture = GestureRequest(id: gestureCounter, gesture: g)
-        onGesture?(g)
+        for observer in gestureObservers { observer(g) }
     }
 
-    @ObservationIgnored var onGesture: ((DroneGesture) -> Void)?
+    @ObservationIgnored private var gestureObservers: [(DroneGesture) -> Void] = []
+
+    func addGestureObserver(_ observer: @escaping (DroneGesture) -> Void) {
+        gestureObservers.append(observer)
+    }
 
     @ObservationIgnored var onDrag: ((DragPhase) -> Void)?
     @ObservationIgnored var onDoubleClick: (() -> Void)?

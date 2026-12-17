@@ -16,21 +16,22 @@ final class SettingsBox: @unchecked Sendable {
 @MainActor
 final class Companion {
     let director = DroneDirector()
+    private(set) lazy var stage: any CharacterStage = director
     let profileStore = ProfileStore()
     let timers = TimerStore(file: TimerStore.defaultFile)
     let settingsBox = SettingsBox(AppSettings.load(from: .standard))
     let speaker = Speaker()
     let transcriber = Transcriber()
 
-    private(set) lazy var confirmer = BubbleConfirmer(director: director)
+    private(set) lazy var confirmer = BubbleConfirmer(stage: stage)
     private(set) lazy var client = RoutingClient(apiKey: { try KeychainStore(account: $0.keyAccount).lookup().value() })
     private(set) lazy var conversation: Conversation = {
         let box = settingsBox
         let profile = profileStore
         let beforeCapture: @Sendable () async -> Bool = { [weak self] in
             let shown = await MainActor.run { () -> Bool in
-                guard let self, !self.director.isHidden else { return false }
-                self.director.revealForCapture()
+                guard let self, !self.stage.isHidden else { return false }
+                self.stage.revealForCapture()
                 self.model.play(.cameraFlash)
                 self.show(.text(self.language.pick("Looking at your screen…", "Смотрю на твой экран…")))
                 return true
@@ -40,11 +41,11 @@ final class Companion {
             return true
         }
         let pointer: @Sendable (PointRequest) async -> Bool = { [weak self] request in
-            await MainActor.run { self?.director.point(at: request.point, label: request.label) ?? false }
+            await MainActor.run { self?.stage.point(at: request.point, label: request.label) ?? false }
         }
         let beforeClipboard: @Sendable () async -> Bool = { [weak self] in
             await MainActor.run { () -> Bool in
-                guard let self, !self.director.isHidden else { return false }
+                guard let self, !self.stage.isHidden else { return false }
                 self.show(.text(self.language.pick("Looking at what you copied…", "Смотрю, что в буфере обмена…")))
                 return true
             }
@@ -91,28 +92,26 @@ final class Companion {
     }
 
     var keychain: KeychainStore { KeychainStore(account: settings.provider.keyAccount) }
-    var model: CompanionViewModel { director.model }
+    var model: CompanionViewModel { stage.model }
     var isListening: Bool { gate.isDown }
     var language: Language { settings.language }
 
     var isBusy: Bool {
         let bubbleBusy = model.bubble != nil && !replyFinished
-        return ![DroneState.hover, .flying, .sleeping].contains(director.machine.state) || bubbleBusy || isListening || hornet.isActive
+        return ![DroneState.hover, .flying, .sleeping].contains(stage.machine.state) || bubbleBusy || isListening || hornet.isActive
     }
 
     var canTransform: Bool {
-        !hornet.isActive && !director.isHidden && !director.machine.quiet && !director.machine.fullscreen
-            && !director.machine.pendingConfirmation && !isListening
+        !hornet.isActive && !stage.isHidden && !stage.machine.quiet && !stage.machine.fullscreen
+            && !stage.machine.pendingConfirmation && !isListening
     }
 
     func transformIntoHornet() {
         guard canTransform else { return }
         show(nil)
-        let portrait = DroneLayerView(width: DroneView.width, look: settings.look)
-        portrait.apply(state: .hover)
-        guard let image = portrait.renderImage() else { return }
-        let center = director.flight.droneCenter
-        director.setTransformed(true)
+        guard let image = stage.renderImage() else { return }
+        let center = stage.center
+        stage.setTransformed(true)
         hornet.start(at: center, droneImage: image, soundOn: settings.hornetSound)
     }
 
@@ -124,7 +123,7 @@ final class Companion {
     }
 
     private func requestHornet() -> Bool {
-        guard !hornet.isActive, !director.isHidden, !director.machine.quiet, !director.machine.fullscreen else { return false }
+        guard !hornet.isActive, !stage.isHidden, !stage.machine.quiet, !stage.machine.fullscreen else { return false }
         hornetRequested = true
         speaker.pitch = Speaker.hornetPitch
         return true
@@ -154,19 +153,19 @@ final class Companion {
             MainActor.assumeIsolated { self?.bubbleClicked(.elsewhere) }
         }
         confirmer.showBubble = { [weak self] in self?.show($0) }
-        director.panel.onResignKey = { [weak self] in
+        stage.panel.onResignKey = { [weak self] in
             guard let self, case .input? = model.bubble else { return }
             show(nil)
         }
 
-        director.chattiness = { [weak self] in self?.settings.chattiness ?? .normal }
+        stage.chattiness = { [weak self] in self?.settings.chattiness ?? .normal }
         model.look = settings.look
         hornet.onFinished = { [weak self] in
             self?.speaker.pitch = 1
-            self?.director.setTransformed(false)
+            self?.stage.setTransformed(false)
         }
-        director.onGrounded = { [weak self] in self?.hornet.abort() }
-        director.start()
+        stage.onGrounded = { [weak self] in self?.hornet.abort() }
+        stage.start()
         applySettings()
         HotkeyBindings.install(onDown: { [weak self] in self?.pttDown() }, onUp: { [weak self] in self?.pttUp() })
         if Transcriber.isModelDownloaded { prepareHearing() }
@@ -180,8 +179,8 @@ final class Companion {
         speaker.volume = Float(s.voiceVolume)
         speaker.language = s.language
         model.look = s.look
-        director.pointer.color = s.droneColor
-        director.hum.enabled = s.propellerSound
+        stage.pointer.color = s.droneColor
+        director.setMotionSound(s.propellerSound)
         crab.setEnabled(s.showCrab)
     }
 
@@ -213,11 +212,11 @@ final class Companion {
             autoStopTimer = nil
             gate = PushToTalkGate()
             if case .confirm? = model.bubble { confirmer.resolve(false, id: confirmer.currentID) }
-            perform(director.send(.interrupted))
+            perform(stage.send(.interrupted))
             speaker.stop()
             show(nil)
         }
-        director.setHidden(hidden)
+        stage.setHidden(hidden)
     }
 
     func show(_ bubble: Bubble?) {
@@ -225,8 +224,8 @@ final class Companion {
         hideTask?.cancel()
         replyFinished = false
         model.bubble = bubble
-        if bubble == nil { director.clearPointer() }
-        let panel = director.panel
+        if bubble == nil { stage.clearPointer() }
+        let panel = stage.panel
         switch bubble {
         case .input?, .onboardingKey?:
             panel.allowsKey = true
@@ -238,11 +237,11 @@ final class Companion {
                 panel.orderFrontRegardless()
             }
         }
-        if bubble != nil { director.ensureBubbleFits() }
+        if bubble != nil { stage.ensureBubbleFits() }
     }
 
     func pttDown() {
-        guard !gate.isDown, !director.isHidden else { return }
+        guard !gate.isDown, !stage.isHidden else { return }
         hornetLaunch?.cancel()
         hornet.abort()
         switch AVAudioPermission.status {
@@ -264,10 +263,10 @@ final class Companion {
 
         prepareHearing()
         utteranceGeneration += 1
-        answeringConfirmation = director.machine.pendingConfirmation ? confirmer.currentID : nil
+        answeringConfirmation = stage.machine.pendingConfirmation ? confirmer.currentID : nil
         if answeringConfirmation == nil { show(nil) } else { confirmer.startAnswering() }
         gate.down(at: Date())
-        perform(director.send(.pttDown))
+        perform(stage.send(.pttDown))
         guard gate.isDown else { return }
         autoStopTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -287,7 +286,7 @@ final class Companion {
         autoStopTimer = nil
         let outcome = gate.up(at: Date())
         let samples = recorder.isRecording ? recorder.stop() : []
-        _ = director.send(.pttUp)
+        _ = stage.send(.pttUp)
         guard outcome == .accept else {
             transcriptMissing()
             return
@@ -311,7 +310,7 @@ final class Companion {
                 Log.app.error("Transcription failed: \(error.localizedDescription, privacy: .public)")
                 guard generation == utteranceGeneration else { return }
                 confirmer.stopAnswering()
-                _ = director.send(.failed)
+                _ = stage.send(.failed)
                 say(language.pick("I couldn't recognise that. The first time, I need the internet to download the speech model.", "Не получилось распознать речь. В первый раз мне нужен интернет, чтобы скачать модель распознавания."))
                 finishAnimation()
                 return
@@ -329,7 +328,7 @@ final class Companion {
 
     func submitText(_ text: String) {
         hornet.abort()
-        if director.machine.pendingConfirmation {
+        if stage.machine.pendingConfirmation {
             if let yes = YesNoParser.parse(text) {
                 confirmer.resolve(yes, id: confirmer.currentID)
             } else {
@@ -338,7 +337,7 @@ final class Companion {
             return
         }
         utteranceGeneration += 1
-        perform(director.send(.textSubmitted))
+        perform(stage.send(.textSubmitted))
         startTurn(text)
     }
 
@@ -371,7 +370,7 @@ final class Companion {
     }
 
     func openTextInput() {
-        guard !director.machine.pendingConfirmation else { return }
+        guard !stage.machine.pendingConfirmation else { return }
         hornet.abort()
         show(.input)
     }
@@ -396,7 +395,7 @@ final class Companion {
                 } catch {
                     Log.app.error("Microphone failed: \(error.localizedDescription, privacy: .public)")
                     gate = PushToTalkGate()
-                    _ = director.send(.failed)
+                    _ = stage.send(.failed)
                     say(language.pick("I couldn't turn the microphone on.", "Не получилось включить микрофон."))
                     finishAnimation()
                 }
@@ -410,12 +409,12 @@ final class Companion {
 
     private func transcriptMissing() {
         confirmer.stopAnswering()
-        _ = director.send(.transcriptEmpty)
+        _ = stage.send(.transcriptEmpty)
     }
 
     private func notHeard() {
         transcriptMissing()
-        if director.machine.pendingConfirmation {
+        if stage.machine.pendingConfirmation {
             speaker.enqueue(notHeardMessage)
         } else {
             say(notHeardMessage)
@@ -429,13 +428,13 @@ final class Companion {
             if let yes = YesNoParser.parse(text) {
                 confirmer.resolve(yes, id: confirmID)
             } else {
-                _ = director.send(.transcriptEmpty)
+                _ = stage.send(.transcriptEmpty)
                 speaker.enqueue(language.pick("Say yes or no.", "Скажи да или нет."))
             }
             return
         }
-        if director.machine.pendingConfirmation {
-            _ = director.send(.transcriptEmpty)
+        if stage.machine.pendingConfirmation {
+            _ = stage.send(.transcriptEmpty)
             return
         }
         startTurn(text)
@@ -447,7 +446,7 @@ final class Companion {
         speaker.pitch = 1
         turnTask?.cancel()
         hideTask?.cancel()
-        director.clearPointer()
+        stage.clearPointer()
         speaker.stop()
         let conversation = self.conversation
         let cancelFirst = pendingCancel
@@ -461,9 +460,9 @@ final class Companion {
                 guard let self, !Task.isCancelled else { return }
                 switch event {
                 case .sentence(let s):
-                    if director.machine.state == .thinking { _ = director.send(.replyStarted) }
+                    if stage.machine.state == .thinking { _ = stage.send(.replyStarted) }
                     reply += reply.isEmpty ? s : " " + s
-                    if !director.machine.pendingConfirmation { show(.text(reply)) }
+                    if !stage.machine.pendingConfirmation { show(.text(reply)) }
                     let pending = emotion
                     emotion = nil
                     speaker.enqueue(s, onStart: pending.map { e in { [weak self] in self?.model.play(.emotion(e)) } })
@@ -479,7 +478,7 @@ final class Companion {
                     if !reply.isEmpty { lastReply = reply }
                     speaker.finish { [weak self] in
                         guard let self else { return }
-                        _ = director.send(.replyFinished(didAct: didAct))
+                        _ = stage.send(.replyFinished(didAct: didAct))
                         if didAct { finishAnimation() }
                         if reply.isEmpty, case .text? = model.bubble { show(nil) } else { markReplyFinished() }
                         if hornetRequested { launchRequestedHornet(readingTime: speaker.enabled ? 0.3 : 3) }
@@ -489,13 +488,13 @@ final class Companion {
                     hornetRequested = false
                     speaker.pitch = 1
                     speaker.stop()
-                    _ = director.send(.failed)
+                    _ = stage.send(.failed)
                     say(error.userMessage(in: language))
                     finishAnimation()
                 }
             }
             guard let self, !ended, !Task.isCancelled else { return }
-            perform(director.send(.interrupted))
+            perform(stage.send(.interrupted))
         }
     }
 
@@ -515,7 +514,7 @@ final class Companion {
     private func finishAnimation() {
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
-            _ = self?.director.send(.animationDone)
+            _ = self?.stage.send(.animationDone)
         }
     }
 

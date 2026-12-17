@@ -31,7 +31,7 @@ final class CrabDirector: NSObject {
         self.drone = drone
         self.hornet = hornet
         super.init()
-        drone.model.onGesture = { [weak self] gesture in
+        drone.model.addGestureObserver { [weak self] gesture in
             guard case .emotion(let e) = gesture else { return }
             self?.send(.emotion(e))
         }

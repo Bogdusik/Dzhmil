@@ -3,17 +3,19 @@ import SwiftUI
 import DzhmilCore
 
 @MainActor
-final class DroneDirector {
+final class DroneDirector: CharacterStage {
     static let wanderInterval: ClosedRange<TimeInterval> = 180...480
     static let dragLock: TimeInterval = 600
     static let dayIdle: TimeInterval = 600
     static let nightIdle: TimeInterval = 180
     static let dodgeCursorSpeed: CGFloat = 800
 
-    let panel = DronePanel()
+    let dronePanel = DronePanel()
+    var panel: StagePanel { dronePanel }
+    var role: StageRole = .assistant
     let model = CompanionViewModel()
     let hum = PropellerHum()
-    private(set) lazy var flight = FlightController(panel: panel)
+    private(set) lazy var flight = FlightController(panel: dronePanel)
     private(set) var machine = BehaviorMachine()
 
     private var lifeTimer: Timer?
@@ -51,6 +53,33 @@ final class DroneDirector {
     private var lastVisibleCenter: CGPoint?
 
     var idleOverride: TimeInterval?
+    private var screenObserver: NSObjectProtocol?
+
+    var center: CGPoint { flight.droneCenter }
+
+    func setMotionSound(_ on: Bool) {
+        hum.enabled = on
+    }
+
+    func renderImage() -> NSImage? {
+        let portrait = DroneLayerView(width: DroneView.width, look: model.look)
+        portrait.apply(state: .hover)
+        return portrait.renderImage()
+    }
+
+    func stop() {
+        lifeTimer?.invalidate()
+        hitTimer?.invalidate()
+        lifeTimer = nil
+        hitTimer = nil
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        screenObserver = nil
+        flight.stop()
+        stopPetting()
+        clearPointer()
+        hum.enabled = false
+        panel.orderOut(nil)
+    }
 
     func start() {
         let host = ClickThroughHostingView(rootView: CompanionView(model: model))
@@ -80,7 +109,7 @@ final class DroneDirector {
         hitTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 20, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.hitTick() }
         }
-        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+        screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reclamp() }
         }
     }

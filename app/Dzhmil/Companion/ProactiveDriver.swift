@@ -52,13 +52,13 @@ final class ProactiveDriver {
             activeSince = now
         }
 
-        let machine = companion.director.machine
+        let machine = companion.stage.machine
         let busy = companion.isBusy
         let battery = SystemMetrics.battery()
         let context = ProactiveContext(now: now, calendar: .current, activeSince: activeSince, isUserActive: idle < Self.activeIdleLimit,
                                        batteryPercent: battery.percent, isCharging: battery.charging,
                                        isQuiet: machine.quiet, isFullscreen: machine.fullscreen, isBusy: busy,
-                                       isHidden: companion.director.isHidden, dueTimers: await companion.timers.due(now: now))
+                                       isHidden: companion.stage.isHidden, dueTimers: await companion.timers.due(now: now))
         let trigger = scheduler.decide(context, chattiness: companion.settings.chattiness)
         save()
         guard let trigger else { return }
@@ -73,13 +73,13 @@ final class ProactiveDriver {
             phrase = await PhraseWriter.write(trigger, client: companion.client, settings: companion.settings.conversation,
                                               profile: companion.profileStore.load())
         }
-        guard !companion.isBusy, !companion.director.isHidden else {
+        guard !companion.isBusy, !companion.stage.isHidden else {
             if case .timer(let label) = trigger { await companion.timers.add(label: label, fireAt: Date()) }
             return
         }
         await companion.conversation.noteRemark(phrase)
-        if trigger.isQuestion || companion.director.machine.state == .sleeping {
-            _ = companion.director.send(.userActive)
+        if trigger.isQuestion || companion.stage.machine.state == .sleeping {
+            _ = companion.stage.send(.userActive)
         }
         companion.say(phrase, asQuestion: trigger.isQuestion)
     }

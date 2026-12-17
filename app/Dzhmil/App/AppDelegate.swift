@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--pointer-demo") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [companion] in
                 guard let frame = NSScreen.main?.frame else { return }
-                _ = companion.director.point(at: CGPoint(x: frame.midX + 200, y: frame.midY - 120), label: "Run button")
+                _ = companion.stage.point(at: CGPoint(x: frame.midX + 200, y: frame.midY - 120), label: "Run button")
                 if let dir = self.argument(after: "--pointer-demo-shots") {
                     Task {
                         for (i, delay) in [0.6, 2.4].enumerated() {
@@ -70,7 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return true
         }
         if let seconds = argument(after: "--idle-seconds") {
-            companion.director.idleOverride = TimeInterval(seconds)
+            companion.stage.idleOverride = TimeInterval(seconds)
         }
         return false
     }

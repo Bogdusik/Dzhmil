@@ -55,13 +55,13 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         talkItem.title = companion.isListening ? "Stop and Send" : "Talk"
-        quietItem.state = companion.director.machine.quiet ? .on : .off
-        hideItem.title = companion.director.isHidden ? "Show" : "Hide"
+        quietItem.state = companion.stage.machine.quiet ? .on : .off
+        hideItem.title = companion.stage.isHidden ? "Show" : "Hide"
         sharingItem.state = ScreenPrivacy.isEnabled ? .on : .off
         crabItem.state = companion.settings.showCrab ? .on : .off
         let flying = companion.hornet.isActive
         hornetItem.title = flying ? "Transform Back" : "Transform into Hornet"
-        hornetItem.isEnabled = flying || companion.director.isHidden || companion.canTransform
+        hornetItem.isEnabled = flying || companion.stage.isHidden || companion.canTransform
         screenItem.isHidden = CGPreflightScreenCaptureAccess()
         updateItem.title = companion.updates.available.map { "Update to \($0.version)…" } ?? "Check for Updates…"
     }
@@ -77,12 +77,12 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     @objc private func talk() {
-        if companion.director.isHidden { companion.setHidden(false) }
+        if companion.stage.isHidden { companion.setHidden(false) }
         companion.isListening ? companion.pttUp() : companion.pttDown()
     }
 
     @objc private func write() {
-        if companion.director.isHidden { companion.setHidden(false) }
+        if companion.stage.isHidden { companion.setHidden(false) }
         companion.openTextInput()
     }
 
@@ -91,7 +91,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             companion.hornet.returnHome()
             return
         }
-        if companion.director.isHidden {
+        if companion.stage.isHidden {
             companion.setHidden(false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [companion] in companion.announceHornet() }
         } else {
@@ -100,11 +100,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     @objc private func toggleQuiet() {
-        companion.director.setQuiet(!companion.director.machine.quiet)
+        companion.stage.setQuiet(!companion.stage.machine.quiet)
     }
 
     @objc private func toggleHidden() {
-        companion.setHidden(!companion.director.isHidden)
+        companion.setHidden(!companion.stage.isHidden)
     }
 
     @objc private func toggleCrab() {
@@ -116,7 +116,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     @objc private func update() {
-        if companion.director.isHidden { companion.setHidden(false) }
+        if companion.stage.isHidden { companion.setHidden(false) }
         companion.updates.available == nil ? companion.updates.checkNow() : companion.updates.openUpdate()
     }
 
