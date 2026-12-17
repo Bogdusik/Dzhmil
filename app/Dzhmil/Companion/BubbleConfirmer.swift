@@ -3,7 +3,7 @@ import DzhmilCore
 
 @MainActor
 final class BubbleConfirmer: ConfirmationProvider {
-    private weak var stage: (any CharacterStage)?
+    weak var stage: (any CharacterStage)?
     private var gate = ConfirmationGate()
     private var continuation: CheckedContinuation<Bool, Never>?
     private var answering = false

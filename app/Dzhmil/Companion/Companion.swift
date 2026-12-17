@@ -16,7 +16,7 @@ final class SettingsBox: @unchecked Sendable {
 @MainActor
 final class Companion {
     let director = DroneDirector()
-    private(set) lazy var stage: any CharacterStage = director
+    private(set) lazy var stage: any CharacterStage = settings.assistant == .crab ? crab : director
     let profileStore = ProfileStore()
     let timers = TimerStore(file: TimerStore.defaultFile)
     let settingsBox = SettingsBox(AppSettings.load(from: .standard))
@@ -25,7 +25,9 @@ final class Companion {
 
     private(set) lazy var confirmer = BubbleConfirmer(stage: stage)
     private(set) lazy var client = RoutingClient(apiKey: { try KeychainStore(account: $0.keyAccount).lookup().value() })
-    private(set) lazy var conversation: Conversation = {
+    private(set) lazy var conversation: Conversation = makeConversation()
+
+    private func makeConversation() -> Conversation {
         let box = settingsBox
         let profile = profileStore
         let beforeCapture: @Sendable () async -> Bool = { [weak self] in
@@ -56,12 +58,12 @@ final class Companion {
         }
         let tools = MacToolbox.all(timers: timers, screen: SCKScreenCapturer(), beforeCapture: beforeCapture, pointer: pointer,
                                    profile: profile, clipboard: PasteboardReader(), beforeClipboard: beforeClipboard, transform: transform,
-                                   strategy: StrategyStore())
+                                   transformCharacter: settings.assistant, strategy: StrategyStore())
         return Conversation(client: client,
                             executor: ToolExecutor(tools: tools, confirmer: confirmer),
                             settings: { box.current.conversation },
                             profile: { profile.load() })
-    }()
+    }
     private(set) lazy var proactive = ProactiveDriver(companion: self)
     private(set) lazy var updates = UpdateDriver(companion: self)
     let hornet = HornetStage()
@@ -90,6 +92,12 @@ final class Companion {
             newValue.save(to: .standard)
             applySettings()
         }
+    }
+
+    var assistant: AssistantCharacter { stage === crab ? .crab : .drone }
+
+    var accent: UInt32 {
+        assistant == .crab ? settings.crabShellColor : settings.droneColor
     }
 
     var keychain: KeychainStore { KeychainStore(account: settings.provider.keyAccount) }
@@ -137,10 +145,35 @@ final class Companion {
     private var notHeardMessage: String { language.pick("Sorry, I didn't catch that.", "Прости, не расслышал.") }
 
     func start() {
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.bubbleClicked(.elsewhere) }
+        }
+        confirmer.showBubble = { [weak self] in self?.show($0) }
+        director.model.look = settings.look
+        hornet.onFinished = { [weak self] in
+            self?.speaker.pitch = 1
+            self?.stage.setTransformed(false)
+        }
+        wire(stage)
+        stage.role = .assistant
+        if stage === crab {
+            director.role = .friend
+            crab.look = settings.crabLook
+        }
+        stage.start()
+        applySettings()
+        HotkeyBindings.install(onDown: { [weak self] in self?.pttDown() }, onUp: { [weak self] in self?.pttUp() })
+        if Transcriber.isModelDownloaded { prepareHearing() }
+        proactive.start()
+        updates.start()
+    }
+
+    private func wire(_ stage: any CharacterStage) {
+        let model = stage.model
         model.bubbleContent = { [weak self] bubble in
             AnyView(BubbleView(bubble: bubble,
                                language: self?.language ?? .english,
-                               color: self?.settings.droneColor ?? DronePaint.turquoise,
+                               color: self?.accent ?? DronePaint.turquoise,
                                onUpdate: { self?.updates.openUpdate() },
                                onAnswer: { self?.confirmer.answerFromButton($0) },
                                onSubmit: { self?.submit($0, from: bubble) },
@@ -150,28 +183,21 @@ final class Companion {
         }
         model.onDoubleClick = { [weak self] in self?.openTextInput() }
         model.onTap = { [weak self] in self?.bubbleClicked(.drone) }
-        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.bubbleClicked(.elsewhere) }
-        }
-        confirmer.showBubble = { [weak self] in self?.show($0) }
         stage.panel.onResignKey = { [weak self] in
-            guard let self, case .input? = model.bubble else { return }
+            guard let self, case .input? = self.model.bubble else { return }
             show(nil)
         }
-
         stage.chattiness = { [weak self] in self?.settings.chattiness ?? .normal }
-        model.look = settings.look
-        hornet.onFinished = { [weak self] in
-            self?.speaker.pitch = 1
-            self?.stage.setTransformed(false)
-        }
         stage.onGrounded = { [weak self] in self?.hornet.abort() }
-        stage.start()
-        applySettings()
-        HotkeyBindings.install(onDown: { [weak self] in self?.pttDown() }, onUp: { [weak self] in self?.pttUp() })
-        if Transcriber.isModelDownloaded { prepareHearing() }
-        proactive.start()
-        updates.start()
+    }
+
+    private func unwire(_ stage: any CharacterStage) {
+        let model = stage.model
+        model.bubbleContent = nil
+        model.onDoubleClick = nil
+        model.onTap = nil
+        stage.panel.onResignKey = nil
+        stage.onGrounded = nil
     }
 
     func applySettings() {
@@ -179,10 +205,71 @@ final class Companion {
         speaker.enabled = s.voiceEnabled
         speaker.volume = Float(s.voiceVolume)
         speaker.language = s.language
-        model.look = s.look
-        stage.pointer.color = s.droneColor
+        if s.assistant != assistant { switchAssistant(to: s.assistant) }
+        director.model.look = s.look
+        crab.look = s.crabLook
+        stage.pointer.color = accent
+        updateFriend()
         director.setMotionSound(s.propellerSound)
-        crab.setEnabled(s.showCrab)
+        crab.setMotionSound(s.crabStepSound)
+    }
+
+    private func updateFriend() {
+        let show = settings.showFriend
+        if stage === director {
+            director.leader = nil
+            crab.role = .friend
+            crab.setEnabled(show)
+        } else {
+            director.role = .friend
+            director.leader = stage
+            if show, !director.isRunning {
+                director.start()
+                if stage.machine.quiet { director.setQuiet(true) }
+                if stage.isHidden { director.setHidden(true) }
+            } else if !show, director.isRunning {
+                director.stop()
+            }
+        }
+    }
+
+    private func switchAssistant(to character: AssistantCharacter) {
+        let next: any CharacterStage = character == .crab ? crab : director
+        let old = stage
+        guard next !== old else { return }
+        hornet.abort()
+        interruptTurn()
+        old.clearPointer()
+        let hidden = old.isHidden
+        let quiet = old.machine.quiet
+        if hidden { old.setHidden(false) }
+        unwire(old)
+        old.role = .friend
+        stage = next
+        next.idleOverride = old.idleOverride
+        next.role = .assistant
+        wire(next)
+        confirmer.stage = next
+        next.start()
+        if next.machine.quiet != quiet { next.setQuiet(quiet) }
+        if hidden { next.setHidden(true) }
+        conversation = makeConversation()
+    }
+
+    private func interruptTurn() {
+        utteranceGeneration += 1
+        autoStopTimer?.invalidate()
+        autoStopTimer = nil
+        gate = PushToTalkGate()
+        if case .confirm? = model.bubble { confirmer.resolve(false, id: confirmer.currentID) }
+        perform(stage.send(.interrupted))
+        speaker.stop()
+        show(nil)
+    }
+
+    func setQuiet(_ quiet: Bool) {
+        stage.setQuiet(quiet)
+        if stage !== director, director.isRunning { director.setQuiet(quiet) }
     }
 
     func checkKey() async -> ChatError? {
@@ -208,16 +295,10 @@ final class Companion {
     func setHidden(_ hidden: Bool) {
         if hidden {
             hornet.abort()
-            utteranceGeneration += 1
-            autoStopTimer?.invalidate()
-            autoStopTimer = nil
-            gate = PushToTalkGate()
-            if case .confirm? = model.bubble { confirmer.resolve(false, id: confirmer.currentID) }
-            perform(stage.send(.interrupted))
-            speaker.stop()
-            show(nil)
+            interruptTurn()
         }
         stage.setHidden(hidden)
+        if stage !== director, director.isRunning { director.setHidden(hidden) }
     }
 
     func show(_ bubble: Bubble?) {

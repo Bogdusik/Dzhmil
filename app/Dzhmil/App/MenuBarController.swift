@@ -14,6 +14,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private var updateItem: NSMenuItem!
     private var hornetItem: NSMenuItem!
     private var crabItem: NSMenuItem!
+    private var assistantItems: [NSMenuItem] = []
     static let screenSettingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!
 
     init(companion: Companion) {
@@ -30,7 +31,17 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         quietItem = add("Quiet Mode", #selector(toggleQuiet))
         hideItem = add("Hide", #selector(toggleHidden))
-        crabItem = add("Show Krabik", #selector(toggleCrab))
+        let assistantItem = add("Assistant", #selector(noop))
+        let assistantMenu = NSMenu()
+        for character in AssistantCharacter.allCases {
+            let i = NSMenuItem(title: character.displayName, action: #selector(chooseAssistant(_:)), keyEquivalent: "")
+            i.target = self
+            i.representedObject = character.rawValue
+            assistantMenu.addItem(i)
+            assistantItems.append(i)
+        }
+        assistantItem.submenu = assistantMenu
+        crabItem = add("Show Friend", #selector(toggleCrab))
         sharingItem = add("Hide from Screen Sharing", #selector(toggleSharing))
         sharingItem.toolTip = "Asks macOS to keep Dzhmil out of screen sharing and recordings. Some apps may still capture it; sharing a single window always keeps it out."
         menu.addItem(.separator())
@@ -58,7 +69,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         quietItem.state = companion.stage.machine.quiet ? .on : .off
         hideItem.title = companion.stage.isHidden ? "Show" : "Hide"
         sharingItem.state = ScreenPrivacy.isEnabled ? .on : .off
-        crabItem.state = companion.settings.showCrab ? .on : .off
+        crabItem.state = companion.settings.showFriend ? .on : .off
+        for i in assistantItems { i.state = i.representedObject as? String == companion.assistant.rawValue ? .on : .off }
         let flying = companion.hornet.isActive
         hornetItem.title = flying ? "Transform Back" : "Transform into Hornet"
         hornetItem.isEnabled = flying || companion.stage.isHidden || companion.canTransform
@@ -100,7 +112,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     @objc private func toggleQuiet() {
-        companion.stage.setQuiet(!companion.stage.machine.quiet)
+        companion.setQuiet(!companion.stage.machine.quiet)
     }
 
     @objc private func toggleHidden() {
@@ -108,7 +120,16 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     @objc private func toggleCrab() {
-        companion.settings.showCrab.toggle()
+        companion.settings.showFriend.toggle()
+    }
+
+    @objc private func noop() {}
+
+    @objc private func chooseAssistant(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let character = AssistantCharacter(rawValue: raw),
+              character != companion.settings.assistant else { return }
+        if companion.stage.isHidden { companion.setHidden(false) }
+        companion.settings.assistant = character
     }
 
     @objc private func toggleSharing() {

@@ -13,6 +13,9 @@ final class DroneDirector: CharacterStage {
     let dronePanel = DronePanel()
     var panel: StagePanel { dronePanel }
     var role: StageRole = .assistant
+    weak var leader: (any CharacterStage)?
+    private(set) var isRunning = false
+    private var leaderState: DroneState?
     let model = CompanionViewModel()
     let hum = PropellerHum()
     private(set) lazy var flight = FlightController(panel: dronePanel)
@@ -70,6 +73,7 @@ final class DroneDirector: CharacterStage {
     }
 
     func stop() {
+        isRunning = false
         lifeTimer?.invalidate()
         hitTimer?.invalidate()
         lifeTimer = nil
@@ -84,6 +88,8 @@ final class DroneDirector: CharacterStage {
     }
 
     func start() {
+        guard !isRunning else { return }
+        isRunning = true
         let host = ClickThroughHostingView(rootView: CompanionView(model: model))
         host.frame = CGRect(origin: .zero, size: DronePanel.size)
         host.sizingOptions = []
@@ -118,6 +124,7 @@ final class DroneDirector: CharacterStage {
 
     @discardableResult
     func send(_ event: BehaviorEvent) -> [BehaviorEffect] {
+        guard role == .assistant || FriendPolicy.allows(event) else { return [] }
         let effects = machine.handle(event)
         model.state = machine.state
         var rest: [BehaviorEffect] = []
@@ -231,6 +238,25 @@ final class DroneDirector: CharacterStage {
         }
     }
 
+    private func followLeader() {
+        guard role == .friend, let state = leader?.machine.state else {
+            leaderState = nil
+            return
+        }
+        let old = leaderState
+        leaderState = state
+        guard let old, let reaction = FriendPolicy.reaction(from: old, to: state), !isHidden, !isTransformed else { return }
+        switch reaction {
+        case .hop:
+            model.play(.idle(.hop))
+        case .sleep:
+            guard machine.state == .hover, dragStart == nil else { return }
+            cruise(to: dockSpot()) { [weak self] in self?.send(.userIdle) }
+        case .wake:
+            if machine.state == .sleeping { send(.userActive) }
+        }
+    }
+
     private func lifeTick() {
         guard !isHidden, !isTransformed else { return }
         ticks += 1
@@ -307,6 +333,7 @@ final class DroneDirector: CharacterStage {
     }
 
     private func hitTick() {
+        followLeader()
         guard !isHidden, !isTransformed else {
             if !panel.ignoresMouseEvents { panel.ignoresMouseEvents = true }
             return
