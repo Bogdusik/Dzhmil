@@ -108,7 +108,7 @@ struct CrabGalleryView: View {
             ZStack(alignment: .bottom) {
                 LinearGradient(colors: [Color(hex: 0xCFE7F2), Color(hex: 0xF6E7C8)], startPoint: .top, endPoint: .bottom)
                 Rectangle().fill(Color(hex: 0xE2C994)).frame(height: 26)
-                CrabView(state: state, effect: effect, pupils: CGVector(dx: pupilX, dy: pupilY), scale: 1)
+                CrabView(state: state, effect: effect, pupils: CGVector(dx: pupilX, dy: pupilY), scale: 2)
                     .padding(.bottom, 26 - CrabLayerView.feetY * 2)
             }
             .frame(width: 340, height: 320)
@@ -156,11 +156,11 @@ enum StateGallery {
             try? png.write(to: directory.appendingPathComponent("eyes-up-right.png"))
         }
         for (name, state) in CrabGalleryView.states {
-            let crab = CrabLayerView(scale: 1)
+            let crab = CrabLayerView(scale: 2)
             crab.apply(pose: CrabPose.pose(for: state))
             write(crab.renderImage(), to: directory.appendingPathComponent("crab-\(name).png"))
         }
-        let crabLooking = CrabLayerView(scale: 1)
+        let crabLooking = CrabLayerView(scale: 2)
         crabLooking.setPupils(CGVector(dx: 3, dy: 2))
         write(crabLooking.renderImage(), to: directory.appendingPathComponent("crab-eyes-up-right.png"))
         let icon = MenuBarController.icon()
