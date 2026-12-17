@@ -74,6 +74,10 @@ final class HornetStage: NSObject {
         finish()
     }
 
+    var jetCenter: CGPoint? {
+        flight.map { CGPoint(x: $0.position.x + origin.x, y: $0.position.y + origin.y) }
+    }
+
     private var jetParts: [CALayer] { [jet.wings, jet.tail, jet.hull, jet.cockpit, jet.eyes, jet.flame] }
 
     private func takeOff(on frame: CGRect) {

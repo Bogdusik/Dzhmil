@@ -13,6 +13,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private var sharingItem: NSMenuItem!
     private var updateItem: NSMenuItem!
     private var hornetItem: NSMenuItem!
+    private var crabItem: NSMenuItem!
     static let screenSettingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!
 
     init(companion: Companion) {
@@ -29,6 +30,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         quietItem = add("Quiet Mode", #selector(toggleQuiet))
         hideItem = add("Hide", #selector(toggleHidden))
+        crabItem = add("Show Krabik", #selector(toggleCrab))
         sharingItem = add("Hide from Screen Sharing", #selector(toggleSharing))
         sharingItem.toolTip = "Asks macOS to keep Dzhmil out of screen sharing and recordings. Some apps may still capture it; sharing a single window always keeps it out."
         menu.addItem(.separator())
@@ -56,6 +58,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         quietItem.state = companion.director.machine.quiet ? .on : .off
         hideItem.title = companion.director.isHidden ? "Show" : "Hide"
         sharingItem.state = ScreenPrivacy.isEnabled ? .on : .off
+        crabItem.state = companion.settings.showCrab ? .on : .off
         let flying = companion.hornet.isActive
         hornetItem.title = flying ? "Transform Back" : "Transform into Hornet"
         hornetItem.isEnabled = flying || companion.director.isHidden || companion.canTransform
@@ -102,6 +105,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func toggleHidden() {
         companion.setHidden(!companion.director.isHidden)
+    }
+
+    @objc private func toggleCrab() {
+        companion.settings.showCrab.toggle()
     }
 
     @objc private func toggleSharing() {
