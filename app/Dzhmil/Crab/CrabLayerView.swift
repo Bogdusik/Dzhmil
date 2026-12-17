@@ -175,7 +175,9 @@ final class CrabLayerView: NSView {
         }
 
         let frames: [CrabSprite.Claw] = switch p.claws {
-        case .rest, .clap: [.rest, .rest]
+        case .rest, .clap, .tap: [.rest, .rest]
+        case .half: [.half, .half]
+        case .hold: [.raisedOpen, .raisedOpen]
         case .wave: [.rest, .raised]
         case .folded: [.folded, .folded]
         case .open: [.open, .open]
@@ -196,7 +198,7 @@ final class CrabLayerView: NSView {
         legs.contents = image(CrabSprite.legs(0))
         let legFrames = [image(CrabSprite.legs(0)) as Any, image(CrabSprite.legs(1)) as Any]
         let walk: CAAnimation? = switch p.legs {
-        case .still: nil
+        case .still, .spread: nil
         case .walk: discrete("contents", legFrames, 0.25)
         case .wiggle: discrete("contents", legFrames, 2.0 / 12)
         }
@@ -231,6 +233,8 @@ final class CrabLayerView: NSView {
             }
         case .bubbles(let count):
             for i in 0..<count { floatBubble(delay: Double(i) * 0.3) }
+        case .smile, .fastSway, .wideEyes, .jumpBack, .tapClaw, .sway, .yawn, .doubleSnip:
+            break
         }
     }
 

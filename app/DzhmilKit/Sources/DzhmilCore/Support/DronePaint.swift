@@ -72,11 +72,11 @@ public struct DronePaint: Equatable, Sendable {
         }
     }
 
-    private static func components(_ hex: UInt32) -> (Double, Double, Double) {
+    static func components(_ hex: UInt32) -> (Double, Double, Double) {
         (Double((hex >> 16) & 0xFF) / 255, Double((hex >> 8) & 0xFF) / 255, Double(hex & 0xFF) / 255)
     }
 
-    private static func mix(_ hex: UInt32, _ other: UInt32, _ amount: Double) -> UInt32 {
+    static func mix(_ hex: UInt32, _ other: UInt32, _ amount: Double) -> UInt32 {
         let a = components(hex), b = components(other)
         func channel(_ x: Double, _ y: Double) -> UInt32 { UInt32(((x + (y - x) * amount) * 255).rounded()) }
         return channel(a.0, b.0) << 16 | channel(a.1, b.1) << 8 | channel(a.2, b.2)

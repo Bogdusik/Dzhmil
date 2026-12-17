@@ -39,7 +39,17 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var propellerColor = DronePaint.frame
     public var checkForUpdates = true
     public var hornetSound = true
-    public var showCrab = true
+    public var showFriend = true
+    public var assistant = AssistantCharacter.drone
+    public var crabShellColor = DronePaint.turquoise
+    public var crabClawColor = DronePaint.turquoise
+    public var crabLegColor = DronePaint.frame
+    public var crabStepSound = false
+
+    public var showCrab: Bool {
+        get { showFriend }
+        set { showFriend = newValue }
+    }
 
     public init() {}
 
@@ -54,6 +64,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case provider, chosenModels, model, effort, chattiness, voiceEnabled, voiceVolume, propellerSound, launchAtLogin, language, droneColor, armColor, propellerColor, checkForUpdates, hornetSound, showCrab
+        case showFriend, assistant, crabShellColor, crabClawColor, crabLegColor, crabStepSound
     }
 
     public init(from decoder: Decoder) throws {
@@ -80,7 +91,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
         propellerColor = color(.propellerColor, d.propellerColor)
         checkForUpdates = (try? c.decodeIfPresent(Bool.self, forKey: .checkForUpdates)) ?? d.checkForUpdates
         hornetSound = (try? c.decodeIfPresent(Bool.self, forKey: .hornetSound)) ?? d.hornetSound
-        showCrab = (try? c.decodeIfPresent(Bool.self, forKey: .showCrab)) ?? d.showCrab
+        showFriend = (try? c.decodeIfPresent(Bool.self, forKey: .showFriend))
+            ?? (try? c.decodeIfPresent(Bool.self, forKey: .showCrab)) ?? d.showFriend
+        assistant = (try? c.decodeIfPresent(AssistantCharacter.self, forKey: .assistant)) ?? d.assistant
+        crabShellColor = color(.crabShellColor, d.crabShellColor)
+        crabClawColor = color(.crabClawColor, d.crabClawColor)
+        crabLegColor = color(.crabLegColor, d.crabLegColor)
+        crabStepSound = (try? c.decodeIfPresent(Bool.self, forKey: .crabStepSound)) ?? d.crabStepSound
         if !Self.efforts.contains(effort) { effort = d.effort }
     }
 
@@ -100,15 +117,25 @@ public struct AppSettings: Codable, Equatable, Sendable {
         try c.encode(propellerColor, forKey: .propellerColor)
         try c.encode(checkForUpdates, forKey: .checkForUpdates)
         try c.encode(hornetSound, forKey: .hornetSound)
-        try c.encode(showCrab, forKey: .showCrab)
+        try c.encode(showFriend, forKey: .showFriend)
+        try c.encode(assistant, forKey: .assistant)
+        try c.encode(crabShellColor, forKey: .crabShellColor)
+        try c.encode(crabClawColor, forKey: .crabClawColor)
+        try c.encode(crabLegColor, forKey: .crabLegColor)
+        try c.encode(crabStepSound, forKey: .crabStepSound)
     }
 
     public var look: DroneLook {
         DroneLook(body: droneColor, arms: armColor, propellers: propellerColor)
     }
 
+    public var crabLook: CrabLook {
+        CrabLook(shell: crabShellColor, claws: crabClawColor, legs: crabLegColor)
+    }
+
     public var conversation: ConversationSettings {
-        ConversationSettings(model: model, effort: effort, provider: provider, language: language, color: DronePaint.name(of: droneColor))
+        ConversationSettings(model: model, effort: effort, provider: provider, language: language,
+                             color: DronePaint.name(of: assistant == .crab ? crabShellColor : droneColor), character: assistant)
     }
 
     public static func load(from defaults: UserDefaults) -> AppSettings {

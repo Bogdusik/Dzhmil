@@ -16,6 +16,28 @@ public enum PointerLayout {
                        y: min(max(y, visibleFrame.minY + halfH), visibleFrame.maxY - halfH))
     }
 
+    public static let crabClearance: CGFloat = 24
+
+    public static func crabSpot(target: CGPoint, visibleFrame: CGRect, crabSize: CGSize) -> CGPoint {
+        let spot = droneSpot(target: target, visibleFrame: visibleFrame, droneSize: crabSize)
+        let halfW = crabSize.width / 2, halfH = crabSize.height / 2
+        func clamp(_ p: CGPoint) -> CGPoint {
+            CGPoint(x: min(max(p.x, visibleFrame.minX + halfW), visibleFrame.maxX - halfW),
+                    y: min(max(p.y, visibleFrame.minY + halfH), visibleFrame.maxY - halfH))
+        }
+        func covers(_ p: CGPoint) -> Bool {
+            CGRect(x: p.x - halfW, y: p.y - halfH, width: crabSize.width, height: crabSize.height)
+                .insetBy(dx: -crabClearance, dy: -crabClearance).contains(target)
+        }
+        guard covers(spot) else { return spot }
+        let away = CGSize(width: halfW + crabClearance + 1, height: halfH + crabClearance + 1)
+        let options = [CGPoint(x: target.x + away.width, y: spot.y), CGPoint(x: target.x - away.width, y: spot.y),
+                       CGPoint(x: spot.x, y: target.y + away.height), CGPoint(x: spot.x, y: target.y - away.height),
+                       CGPoint(x: target.x + away.width, y: target.y + away.height), CGPoint(x: target.x - away.width, y: target.y - away.height),
+                       CGPoint(x: target.x + away.width, y: target.y - away.height), CGPoint(x: target.x - away.width, y: target.y + away.height)]
+        return options.map(clamp).first { !covers($0) } ?? spot
+    }
+
     public static func arrow(from drone: CGPoint, to target: CGPoint, droneRadius: CGFloat, ringRadius: CGFloat) -> (start: CGPoint, end: CGPoint)? {
         let dx = target.x - drone.x
         let dy = target.y - drone.y

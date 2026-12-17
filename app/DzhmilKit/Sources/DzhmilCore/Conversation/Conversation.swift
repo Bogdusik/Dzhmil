@@ -6,8 +6,11 @@ public struct ConversationSettings: Equatable, Sendable {
     public var effort: String
     public var language: Language
     public var color: String
+    public var character: AssistantCharacter
 
-    public init(model: String, effort: String, provider: Provider = .anthropic, language: Language = .english, color: String = "turquoise") {
+    public init(model: String, effort: String, provider: Provider = .anthropic, language: Language = .english, color: String = "turquoise",
+                character: AssistantCharacter = .drone) {
+        self.character = character
         self.color = color
         self.language = language
         self.provider = provider
@@ -105,7 +108,7 @@ public actor Conversation {
     public func send(_ text: String) -> AsyncStream<ConversationEvent> {
         cancel()
         let s = settings()
-        let changed = sessionSettings.map { ($0.provider, $0.language, $0.color) != (s.provider, s.language, s.color) } ?? false
+        let changed = sessionSettings.map { ($0.provider, $0.language, $0.color, $0.character) != (s.provider, s.language, s.color, s.character) } ?? false
         if resetPending || changed { clearSession() }
         resetIfStale()
         sessionSettings = s
@@ -113,10 +116,10 @@ public actor Conversation {
         generation += 1
         let gen = generation
         turnSnapshot = history
-        let system = sessionSystem ?? PromptBuilder.system(profile: profile(), language: s.language, color: s.color,
+        let system = sessionSystem ?? PromptBuilder.system(profile: profile(), language: s.language, color: s.color, character: s.character,
                                                            trading: executor.offers(TradingStrategyTool.toolName))
         sessionSystem = system
-        let content = PromptBuilder.userTurn(text, now: now(), timeZone: timeZone, remark: pendingRemark)
+        let content = PromptBuilder.userTurn(text, now: now(), timeZone: timeZone, remark: pendingRemark, character: s.character)
         pendingRemark = nil
         appendUserText(content)
         lastActivity = now()
