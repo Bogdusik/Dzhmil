@@ -6,6 +6,7 @@ import DzhmilCore
 @Observable
 final class CrabBubbleLayout {
     var below = false
+    var anchorX = CrabBubblePanel.size.width / 2
 }
 
 final class CrabBubblePanel: StagePanel {
@@ -45,15 +46,16 @@ struct CrabBubbleView: View {
                         Text(t).padding(10).background(.white, in: RoundedRectangle(cornerRadius: 14))
                     }
                 }
+                .environment(\.bubbleTail, BubbleTailAnchor(edge: layout.below ? .top : .bottom, x: layout.anchorX))
                 .background(GeometryReader { g in
-                    Color.clear.preference(key: CrabBubbleFrameKey.self, value: g.frame(in: .named("crabBubble")))
+                    Color.clear.preference(key: CrabBubbleFrameKey.self, value: g.frame(in: .named(BubbleTailAnchor.space)))
                 })
                 .transition(.scale(scale: 0.85, anchor: layout.below ? .top : .bottom).combined(with: .opacity))
             }
             if layout.below { Spacer(minLength: 0) }
         }
         .frame(width: CrabBubblePanel.size.width, height: CrabBubblePanel.size.height)
-        .coordinateSpace(name: "crabBubble")
+        .coordinateSpace(name: BubbleTailAnchor.space)
         .animation(.spring(duration: 0.35, bounce: 0.25), value: model.bubble)
         .onPreferenceChange(CrabBubbleFrameKey.self) { rect in
             let flipped = rect.map { CGRect(x: $0.minX, y: CrabBubblePanel.size.height - $0.maxY, width: $0.width, height: $0.height) }

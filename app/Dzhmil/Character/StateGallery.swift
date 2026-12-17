@@ -237,6 +237,23 @@ enum StateGallery {
                 try? png.write(to: directory.appendingPathComponent("bubble-\(i).png"))
             }
         }
+        let crabBubbles: [(String, BubbleTailAnchor)] = [("crab-bubble-above", .init(edge: .bottom, x: 60)),
+                                                         ("crab-bubble-below", .init(edge: .top, x: 200)),
+                                                         ("crab-bubble-below-clamped", .init(edge: .top, x: 4))]
+        for (name, anchor) in crabBubbles {
+            let view = BubbleView(bubble: .question("Hanging in there. Need a hand?"))
+                .environment(\.bubbleTail, anchor)
+                .padding(.horizontal, 12)
+                .coordinateSpace(name: BubbleTailAnchor.space)
+                .padding(.vertical, 12)
+                .background(Color(hex: 0xE9F4EC))
+            let r = ImageRenderer(content: view)
+            r.scale = 2
+            if let img = r.nsImage, let tiff = img.tiffRepresentation,
+               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                try? png.write(to: directory.appendingPathComponent("\(name).png"))
+            }
+        }
     }
 
     static func shellFrame(_ i: Int, scale: CGFloat = 3, look: CrabLook = CrabLook()) -> NSImage? {

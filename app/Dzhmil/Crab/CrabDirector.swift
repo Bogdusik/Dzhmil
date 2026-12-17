@@ -446,6 +446,8 @@ final class CrabDirector: NSObject, CharacterStage {
             }
         }
         if bubblePanel.frame.origin != origin { bubblePanel.setFrameOrigin(origin) }
+        let anchorX = feet.x - origin.x
+        if bubbleLayout.anchorX != anchorX { bubbleLayout.anchorX = anchorX }
     }
 
     private func showArrowIfClinging(brain: CrabBrain, panel: CrabPanel) {

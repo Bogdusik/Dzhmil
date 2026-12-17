@@ -9,6 +9,17 @@ enum BubbleStyle {
     static let maxWidth: CGFloat = 260
 }
 
+struct BubbleTailAnchor: Equatable {
+    enum Edge { case top, bottom }
+    static let space = "bubbleTailSpace"
+    var edge: Edge
+    var x: CGFloat
+}
+
+extension EnvironmentValues {
+    @Entry var bubbleTail: BubbleTailAnchor? = nil
+}
+
 struct BubbleView: View {
     let bubble: Bubble
     var language = Language.english
@@ -20,6 +31,7 @@ struct BubbleView: View {
     var onLater: () -> Void = {}
     var onCancel: () -> Void = {}
 
+    @Environment(\.bubbleTail) private var tail
     @State private var draft = ""
     @FocusState private var focused: Bool
 
@@ -31,9 +43,25 @@ struct BubbleView: View {
             .padding(.vertical, 10)
             .frame(maxWidth: BubbleStyle.maxWidth, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
-            .background(BubbleShape().fill(BubbleStyle.fill).shadow(color: .black.opacity(0.18), radius: 9, y: 4))
-            .padding(.bottom, 6)
+            .background(bubbleBackground)
+            .padding(tail?.edge == .top ? .top : .bottom, 6)
             .onExitCommand { onCancel() }
+    }
+
+    @ViewBuilder
+    private var bubbleBackground: some View {
+        if let tail {
+            GeometryReader { g in
+                let minX = g.frame(in: .named(BubbleTailAnchor.space)).minX
+                filled(BubbleShape(edge: tail.edge, tailX: BubbleTail.x(anchor: tail.x, bubbleMinX: minX, width: g.size.width)))
+            }
+        } else {
+            filled(BubbleShape())
+        }
+    }
+
+    private func filled(_ shape: BubbleShape) -> some View {
+        shape.fill(BubbleStyle.fill).shadow(color: .black.opacity(0.18), radius: 9, y: 4)
     }
 
     @ViewBuilder
@@ -141,13 +169,23 @@ private struct BubbleButton: View {
 }
 
 private struct BubbleShape: Shape {
+    var edge = BubbleTailAnchor.Edge.bottom
+    var tailX: CGFloat?
+
     func path(in rect: CGRect) -> Path {
         let body = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height)
         var p = Path(roundedRect: body, cornerRadius: 14, style: .continuous)
-        let mid = rect.midX
-        p.move(to: CGPoint(x: mid - 7, y: body.maxY - 0.5))
-        p.addLine(to: CGPoint(x: mid, y: body.maxY + 7))
-        p.addLine(to: CGPoint(x: mid + 7, y: body.maxY - 0.5))
+        let mid = tailX.map { rect.minX + $0 } ?? rect.midX
+        switch edge {
+        case .bottom:
+            p.move(to: CGPoint(x: mid - 7, y: body.maxY - 0.5))
+            p.addLine(to: CGPoint(x: mid, y: body.maxY + 7))
+            p.addLine(to: CGPoint(x: mid + 7, y: body.maxY - 0.5))
+        case .top:
+            p.move(to: CGPoint(x: mid - 7, y: body.minY + 0.5))
+            p.addLine(to: CGPoint(x: mid, y: body.minY - 7))
+            p.addLine(to: CGPoint(x: mid + 7, y: body.minY + 0.5))
+        }
         p.closeSubpath()
         return p
     }
