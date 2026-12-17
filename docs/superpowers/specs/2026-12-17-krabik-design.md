@@ -28,15 +28,38 @@ Dzhmil lives in the air. A second character that lives on the ground gives it so
 
 ## Look
 
-Original design, drawn with `CAShapeLayer`s in the same style as `DroneLayerView` (no bitmaps, no pixel art), about 84 × 56 pt:
+Pixel art, an original design in Dzhmil's turquoise. The base sprite is a 28 × 13 grid; one sprite pixel is 3 pt, so Krabik is 84 × 39 pt and stays inside the 84 × 56 crab rect (the space above is for raised claws, hops, bubbles and Zzz).
 
-- Wide oval shell, coral red `0xF0544F`, a lighter top highlight `0xFF8A7A`, a thin darker rim `0xB8322E`.
-- Two eye stalks with round white eyes and dark pupils in the drone's eye style; pupils move to look at the drone.
-- Two big claws on short arms (the right one slightly bigger), each a two-part pincer that can open and close.
-- Three thin legs on each side, alternating in a walk cycle.
-- Small mouth line; a `happy` variant curves up.
+```
+..C..C................C..C..
+..C..CC..WW......WW..CC..C..
+..CC.CC..WP......PW..CC.CC..
+...CCCC..SS......SS..CCCC...
+....CC...SS......SS...CC....
+....AA.BBBBBBBBBBBBBB.AA....
+....AABBHHHHHHHHHHHHBBAA....
+.....ABBBBBBBBBBBBBBBBA.....
+......BBBBBBBBBBBBBBBB......
+......BBBBBBMMMMBBBBBB......
+....LLDDDDDDDDDDDDDDDDLL....
+...L..LL.L........L.LL..L...
+..L..L...L........L...L..L..
+```
 
-Add Krabik's states to `StateGallery` so every pose can be checked by eye.
+Palette: `B` shell `0x00D4AA` (`DronePaint.turquoise`), `H` highlight `0x7FF0D6`, `D` underside `0x00A383`, `C` claws `0x00D4AA`, `A` arms `0x00A383`, `S` eye stalks `0x00A383`, `W` eye white `0xFFFFFF`, `P` pupil and `M` mouth `0x0A1B20`, `L` legs `0x20343A` (`DronePaint.frame`). `.` is transparent.
+
+Rendering:
+- Replace the vector shapes in `CrabLayerView` with pixel parts: shell + mouth, left claw + arm, right claw + arm, two eyes on stalks, legs. Each part is a `CALayer` whose `contents` is a `CGImage` built from a grid string, with `magnificationFilter = .nearest`, so the art stays crisp at any scale.
+- Grids live in DzhmilCore (`CrabSprite`) as plain strings with a parser to `[[Character]]`, so their size and palette keys are unit-tested.
+- Every movement of a part (wave, clap, hop, sway, look around) snaps to whole sprite pixels (3 pt); no rotation or sub-pixel easing, so it reads as pixel art.
+
+Pose frames, each a grid variant of the part:
+- Eyes: `open` (2 × 2 white with a 1-pixel pupil; the pupil sits in one of the 4 cells, which is how the eyes look at the drone), `squint` (a single dark row), `closed` (a single dark row one pixel lower). Blink: `closed` for 0.12 s every 3–6 s while idle.
+- Claws: `rest` (as above), `open` (pincer gap one pixel wider), `wave` (one claw and arm raised 3 sprite pixels, alternating `rest`/`open` at 4 fps), `clap` (both claws 2 pixels inward, closed, then back), `folded` (claws lowered beside the shell, closed).
+- Legs: two walk frames swapping which legs are bent, at 8 fps while walking; `wiggle` alternates them at 12 fps while carried.
+- Mouth: flat 4-pixel line; `happy` lifts both ends by one pixel.
+
+Add Krabik's states to `StateGallery` so every pose can be checked by eye; the renders must show visible pixel edges.
 
 ## Behaviour
 
