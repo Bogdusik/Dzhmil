@@ -39,6 +39,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var propellerColor = DronePaint.frame
     public var checkForUpdates = true
     public var hornetSound = true
+    public var showCrab = true
 
     public init() {}
 
@@ -52,7 +53,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case provider, chosenModels, model, effort, chattiness, voiceEnabled, voiceVolume, propellerSound, launchAtLogin, language, droneColor, armColor, propellerColor, checkForUpdates, hornetSound
+        case provider, chosenModels, model, effort, chattiness, voiceEnabled, voiceVolume, propellerSound, launchAtLogin, language, droneColor, armColor, propellerColor, checkForUpdates, hornetSound, showCrab
     }
 
     public init(from decoder: Decoder) throws {
@@ -79,6 +80,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         propellerColor = color(.propellerColor, d.propellerColor)
         checkForUpdates = (try? c.decodeIfPresent(Bool.self, forKey: .checkForUpdates)) ?? d.checkForUpdates
         hornetSound = (try? c.decodeIfPresent(Bool.self, forKey: .hornetSound)) ?? d.hornetSound
+        showCrab = (try? c.decodeIfPresent(Bool.self, forKey: .showCrab)) ?? d.showCrab
         if !Self.efforts.contains(effort) { effort = d.effort }
     }
 
@@ -98,6 +100,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         try c.encode(propellerColor, forKey: .propellerColor)
         try c.encode(checkForUpdates, forKey: .checkForUpdates)
         try c.encode(hornetSound, forKey: .hornetSound)
+        try c.encode(showCrab, forKey: .showCrab)
     }
 
     public var look: DroneLook {
