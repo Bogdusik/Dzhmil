@@ -3,17 +3,22 @@ import SwiftUI
 import DzhmilCore
 
 @MainActor
-final class DroneDirector {
+final class DroneDirector: CharacterStage {
     static let wanderInterval: ClosedRange<TimeInterval> = 180...480
     static let dragLock: TimeInterval = 600
     static let dayIdle: TimeInterval = 600
     static let nightIdle: TimeInterval = 180
     static let dodgeCursorSpeed: CGFloat = 800
 
-    let panel = DronePanel()
+    let dronePanel = DronePanel()
+    var panel: StagePanel { dronePanel }
+    var role: StageRole = .assistant
+    weak var leader: (any CharacterStage)?
+    private(set) var isRunning = false
+    private var leaderState: DroneState?
     let model = CompanionViewModel()
     let hum = PropellerHum()
-    private(set) lazy var flight = FlightController(panel: panel)
+    private(set) lazy var flight = FlightController(panel: dronePanel)
     private(set) var machine = BehaviorMachine()
 
     private var lifeTimer: Timer?
@@ -51,8 +56,40 @@ final class DroneDirector {
     private var lastVisibleCenter: CGPoint?
 
     var idleOverride: TimeInterval?
+    private var screenObserver: NSObjectProtocol?
+
+    var center: CGPoint { flight.droneCenter }
+
+    func setMotionSound(_ on: Bool) {
+        hum.enabled = on
+    }
+
+    func setHoldingPaper(_ on: Bool) {}
+
+    func renderImage() -> NSImage? {
+        let portrait = DroneLayerView(width: DroneView.width, look: model.look)
+        portrait.apply(state: .hover)
+        return portrait.renderImage()
+    }
+
+    func stop() {
+        isRunning = false
+        lifeTimer?.invalidate()
+        hitTimer?.invalidate()
+        lifeTimer = nil
+        hitTimer = nil
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        screenObserver = nil
+        flight.stop()
+        stopPetting()
+        clearPointer()
+        hum.enabled = false
+        panel.orderOut(nil)
+    }
 
     func start() {
+        guard !isRunning else { return }
+        isRunning = true
         let host = ClickThroughHostingView(rootView: CompanionView(model: model))
         host.frame = CGRect(origin: .zero, size: DronePanel.size)
         host.sizingOptions = []
@@ -80,13 +117,14 @@ final class DroneDirector {
         hitTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 20, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.hitTick() }
         }
-        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+        screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reclamp() }
         }
     }
 
     @discardableResult
     func send(_ event: BehaviorEvent) -> [BehaviorEffect] {
+        guard role == .assistant || FriendPolicy.allows(event) else { return [] }
         let effects = machine.handle(event)
         model.state = machine.state
         var rest: [BehaviorEffect] = []
@@ -200,6 +238,25 @@ final class DroneDirector {
         }
     }
 
+    private func followLeader() {
+        guard role == .friend, let state = leader?.machine.state else {
+            leaderState = nil
+            return
+        }
+        let old = leaderState
+        leaderState = state
+        guard let old, let reaction = FriendPolicy.reaction(from: old, to: state), !isHidden, !isTransformed else { return }
+        switch reaction {
+        case .hop:
+            model.play(.idle(.hop))
+        case .sleep:
+            guard machine.state == .hover, dragStart == nil else { return }
+            cruise(to: dockSpot()) { [weak self] in self?.send(.userIdle) }
+        case .wake:
+            if machine.state == .sleeping { send(.userActive) }
+        }
+    }
+
     private func lifeTick() {
         guard !isHidden, !isTransformed else { return }
         ticks += 1
@@ -276,6 +333,7 @@ final class DroneDirector {
     }
 
     private func hitTick() {
+        followLeader()
         guard !isHidden, !isTransformed else {
             if !panel.ignoresMouseEvents { panel.ignoresMouseEvents = true }
             return

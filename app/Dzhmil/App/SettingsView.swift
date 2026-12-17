@@ -67,7 +67,7 @@ final class SettingsModel {
     var version: String { companion.updates.current.description }
 
     func checkForUpdates() {
-        if companion.director.isHidden { companion.setHidden(false) }
+        if companion.stage.isHidden { companion.setHidden(false) }
         companion.updates.checkNow()
     }
 
@@ -135,13 +135,27 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Look") {
+            Section("Assistant") {
+                Picker("Assistant", selection: $model.settings.assistant) {
+                    ForEach(AssistantCharacter.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                }
+                Toggle("Show friend", isOn: $model.settings.showFriend)
+            }
+            Section("Dzhmil") {
                 DroneView(state: .hover, bankDegrees: 0, look: model.settings.look)
                     .frame(maxWidth: .infinity)
                     .accessibilityHidden(true)
                 ColorRow(title: "Body", presets: DroneColorPreset.all, color: $model.settings.droneColor)
                 ColorRow(title: "Arms", presets: DroneColorPreset.parts, color: $model.settings.armColor)
                 ColorRow(title: "Propellers", presets: DroneColorPreset.parts, color: $model.settings.propellerColor)
+            }
+            Section("Krabik") {
+                CrabView(state: .idle, look: model.settings.crabLook)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
+                ColorRow(title: "Shell", presets: DroneColorPreset.all, color: $model.settings.crabShellColor)
+                ColorRow(title: "Claws", presets: DroneColorPreset.all, color: $model.settings.crabClawColor)
+                ColorRow(title: "Legs", presets: DroneColorPreset.parts, color: $model.settings.crabLegColor)
             }
             Section("Language") {
                 Picker("Dzhmil speaks", selection: $model.settings.language) {
@@ -207,8 +221,8 @@ struct SettingsView: View {
                     ForEach(Chattiness.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 Toggle("Propeller sound", isOn: $model.settings.propellerSound)
-                Toggle("Hornet transformation sound", isOn: $model.settings.hornetSound)
-                Toggle("Show Krabik", isOn: $model.settings.showCrab)
+                Toggle("Step sound", isOn: $model.settings.crabStepSound)
+                Toggle("Transformation sound", isOn: $model.settings.hornetSound)
             }
             Section("System") {
                 Toggle("Open at login", isOn: Binding(get: { model.settings.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))

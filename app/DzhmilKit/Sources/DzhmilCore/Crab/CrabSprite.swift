@@ -12,22 +12,26 @@ public enum CrabSprite {
         }
     }
 
-    public enum Claw: CaseIterable, Sendable { case rest, open, closed, folded, raised, raisedOpen }
+    public enum Claw: CaseIterable, Sendable { case rest, open, closed, folded, raised, raisedOpen, half }
 
     public enum Eye: Hashable, Sendable {
         case open(pupil: Cell)
         case squint
         case closed
+        case wide(pupil: Cell)
     }
 
     public static let pixel: CGFloat = 3
     public static let columns = 28
     public static let rows = 13
 
-    public static let palette: [Character: UInt32] = [
-        "B": DronePaint.turquoise, "H": 0x7FF0D6, "D": 0x00A383, "C": DronePaint.turquoise, "A": 0x00A383,
-        "S": 0x00A383, "W": 0xFFFFFF, "P": 0x0A1B20, "M": 0x0A1B20, "L": DronePaint.frame,
-    ]
+    public static let palette = palette(for: CrabLook())
+
+    public static func palette(for look: CrabLook) -> [Character: UInt32] {
+        let paint = CrabPaint(look)
+        return ["B": paint.shell, "H": paint.highlight, "D": paint.underside, "C": paint.claws, "A": paint.arms,
+                "S": paint.stalks, "W": 0xFFFFFF, "P": CrabPaint.ink, "M": CrabPaint.ink, "L": paint.legs]
+    }
 
     public static let base = parse("""
         ..C..C................C..C..
@@ -69,6 +73,42 @@ public enum CrabSprite {
         BBBBBBMBBMBBBBBB
         BBBBBBBMMBBBBBBB
         DDDDDDDDDDDDDDDD
+        """)
+
+    private static let shellOpen = parse("""
+        .BBBBBBBBBBBBBB.
+        BBHHHHHHHHHHHHBB
+        BBBBBBBBBBBBBBBB
+        BBBBBBMMMMBBBBBB
+        BBBBBBMMMMBBBBBB
+        DDDDDDDDDDDDDDDD
+        """)
+
+    private static let legsSpread = parse("""
+        ..LLLL................LLLL..
+        .L......L..........L......L.
+        L........L........L........L
+        """)
+
+    public static let paper = parse("""
+        WWWW
+        WLLW
+        WWWW
+        WLLW
+        WWWW
+        """)
+
+    private static let shellBall = parse("""
+        ...BBBB...
+        .BBHHBBBB.
+        .BHHBBBBB.
+        BBHBBBBBBB
+        BBBBBBBBBB
+        BBBBBBBBBB
+        BBBBBBBBDB
+        .BBBBBBDD.
+        .BBBBDDDB.
+        ...BBBB...
         """)
 
     private static let legFrames = [
@@ -136,6 +176,19 @@ public enum CrabSprite {
             .CCCCC
             ..CCCC
             ...CC.
+            """),
+        .half: parse("""
+            ......
+            .C..C.
+            .C..CC
+            .CC.CC
+            ..CCCC
+            ...CC.
+            ...AA.
+            ...AA.
+            ...AA.
+            ...AA.
+            ....A.
             """),
         .raised: parse("""
             .C..C.
@@ -225,6 +278,10 @@ public enum CrabSprite {
     }
 
     public static func rgba(_ grid: Grid) -> [UInt8] {
+        rgba(grid, palette: palette)
+    }
+
+    public static func rgba(_ grid: Grid, palette: [Character: UInt32]) -> [UInt8] {
         grid.flatMap { row in
             row.flatMap { key -> [UInt8] in
                 guard let hex = palette[key] else { return [0, 0, 0, 0] }
@@ -233,12 +290,38 @@ public enum CrabSprite {
         }
     }
 
-    public static func shell(happy: Bool) -> Grid {
-        happy ? shellHappy : shellFlat
+    public static func shell(happy: Bool, open: Bool = false) -> Grid {
+        open ? shellOpen : happy ? shellHappy : shellFlat
     }
 
-    public static func legs(_ frame: Int) -> Grid {
-        legFrames[frame % legFrames.count]
+    public static func legs(_ frame: Int, spread: Bool = false) -> Grid {
+        spread ? legsSpread : legFrames[frame % legFrames.count]
+    }
+
+    public static func flippedVertically(_ grid: Grid) -> Grid {
+        grid.reversed()
+    }
+
+    public static func rotated(_ grid: Grid) -> Grid {
+        guard let width = grid.first?.count else { return grid }
+        return (0..<width).map { c in grid.indices.reversed().map { r in grid[r][c] } }
+    }
+
+    public static func shellSpin(_ frame: Int) -> Grid {
+        (0..<(frame % 4)).reduce(shellBall) { grid, _ in rotated(grid) }
+    }
+
+    public static func shellTuck(_ frame: Int) -> Grid {
+        let folded = [(claw(.folded, right: false), clawOrigin(right: false)), (claw(.folded, right: true), clawOrigin(right: true))]
+        switch frame {
+        case 0:
+            return compose([(legs(0), legsOrigin), (shell(happy: false), shellOrigin)] + folded
+                           + eyeOrigins.map { (eye(.closed), $0) }, columns: columns, rows: rows)
+        case 1:
+            return compose([(shell(happy: false), shellOrigin)] + folded, columns: columns, rows: rows)
+        default:
+            return compose([(shellBall, Cell(col: 9, row: 3))], columns: columns, rows: rows)
+        }
     }
 
     public static func claw(_ claw: Claw, right: Bool) -> Grid {
@@ -246,15 +329,21 @@ public enum CrabSprite {
         return right ? mirrored(grid) : grid
     }
 
-    public static func eye(_ eye: Eye) -> Grid {
+    public static func eye(_ eye: Eye, stretch: Int = 0) -> Grid {
+        let grid: Grid
         switch eye {
-        case .squint: return eyeSquint
-        case .closed: return eyeClosed
+        case .squint: grid = eyeSquint
+        case .closed: grid = eyeClosed
         case .open(let pupil):
-            var grid = eyeOpen
-            grid[min(1, max(0, pupil.row))][min(1, max(0, pupil.col))] = "P"
-            return grid
+            var open = eyeOpen
+            open[min(1, max(0, pupil.row))][min(1, max(0, pupil.col))] = "P"
+            grid = open
+        case .wide(let pupil):
+            var wide = [["W", "W"], ["W", "W"], ["W", "W"], ["S", "S"], ["S", "S"]] as Grid
+            wide[1][min(1, max(0, pupil.col))] = "P"
+            grid = wide
         }
+        return grid + Array(repeating: ["S", "S"], count: max(0, stretch))
     }
 
     public static func pupil(looking offset: CGVector, leftEye: Bool) -> Cell {

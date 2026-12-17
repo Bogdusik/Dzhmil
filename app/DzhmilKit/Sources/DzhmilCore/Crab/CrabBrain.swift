@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 public enum CrabState: Equatable, Sendable {
-    case idle, walking(to: CGFloat), waving, clapping, watching, sleeping, petted, carried, falling
+    case idle, walking(to: CGFloat), waving, clapping, watching, sleeping, petted, carried, falling, jumping, clinging
 }
 
 public enum CrabEvent: Equatable, Sendable {
@@ -12,12 +12,16 @@ public enum CrabEvent: Equatable, Sendable {
     case dragStarted, dragged(to: CGPoint), dragEnded
     case ground(CrabGround.Line), quiet(Bool), fullscreen(Bool), droneHidden(Bool)
     case tick
+    case perches([CrabPerch]), jump(to: CrabPerch, x: CGFloat), cling(at: CGPoint), letGo
+    case thrown(CGVector), sleepAt(CGFloat), sidestep(awayFrom: CGFloat)
+    case toGround
 }
 
 public enum CrabEffect: Equatable, Sendable {
     case show(Bool)
     case hop, droop, stretch, land, lookAround
     case bubbles(Int)
+    case smile, fastSway, wideEyes, jumpBack, tapClaw, sway, yawn, doubleSnip
 }
 
 public struct CrabBrain: Sendable {
@@ -30,6 +34,8 @@ public struct CrabBrain: Sendable {
     public static let wakeDelay: TimeInterval = 0.8
     public static let gravity: CGFloat = 2200
     static let maxStep: TimeInterval = 0.1
+    public static let sidestepDistance: CGFloat = 45
+    static let bounceDamping: CGFloat = 0.35
 
     private enum Purpose: Sendable { case wander, shuffle, sleep }
 
@@ -37,6 +43,8 @@ public struct CrabBrain: Sendable {
     public private(set) var position: CGPoint
     public private(set) var quiet = false
     public private(set) var line: CrabGround.Line
+    public private(set) var perch: CrabPerch
+    public var jumps = false
 
     private var rng: SplitMix64
     private var fullscreen = false
@@ -53,26 +61,51 @@ public struct CrabBrain: Sendable {
     private var waveReadyAt: TimeInterval = 0
     private var wakeAt: TimeInterval?
     private var fallSpeed: CGFloat = 0
+    private var groundLine: CrabGround.Line
+    private var candidates: [CrabPerch] = []
+    private var nextJumpAt: TimeInterval
+    private var jump: CrabJump?
+    private var jumpStart: TimeInterval = 0
+    private var jumpTarget: CrabPerch
+    private var returnTo: (perch: CrabPerch, x: CGFloat)?
+    private var sleepX: CGFloat?
+    private var throwVX: CGFloat = 0
+    private var bounces = 0
 
     public init(line: CrabGround.Line, x: CGFloat? = nil, seed: UInt64, now: TimeInterval = 0) {
         self.line = line
+        groundLine = line
+        perch = .ground(line)
+        jumpTarget = .ground(line)
         rng = SplitMix64(seed: seed)
         position = CGPoint(x: line.clamp(x ?? (line.minX + line.maxX) / 2), y: line.y)
         idleSince = now
         restUntil = now
         restUntil = now + CrabWalkPlanner.pause(using: &rng)
+        nextJumpAt = now + CrabJump.nextDelay(using: &rng)
     }
 
     public var isVisible: Bool { !fullscreen && !droneHidden }
 
     public var isMoving: Bool {
         switch state {
-        case .walking, .falling: true
+        case .walking, .falling, .jumping: true
         default: false
         }
     }
 
     public var isWatching: Bool { state == .watching }
+
+    public enum ShellReadiness: Equatable, Sendable { case ready, waiting, needsGround }
+
+    public var shellReadiness: ShellReadiness {
+        switch state {
+        case .carried, .falling: .waiting
+        case .jumping: jumpTarget.orientation == .ground ? .waiting : .needsGround
+        case .clinging: .needsGround
+        default: perch.orientation == .ground ? .ready : .needsGround
+        }
+    }
 
     public mutating func handle(_ event: CrabEvent, now: TimeInterval) -> [CrabEffect] {
         switch event {
@@ -81,6 +114,9 @@ public struct CrabBrain: Sendable {
         case .droneHidden(let on):
             return setVisibility(now: now) { $0.droneHidden = on }
         case .ground(let new):
+            groundLine = new
+            guard perch.kind == .ground else { return [] }
+            perch = .ground(new)
             setGround(new)
             return []
         case .quiet(let on):
@@ -118,6 +154,7 @@ public struct CrabBrain: Sendable {
             return []
         case .active:
             droneAsleep = false
+            sleepX = nil
             guard isVisible else { return [] }
             if state == .sleeping {
                 wakeAt = now + Self.wakeDelay
@@ -149,6 +186,12 @@ public struct CrabBrain: Sendable {
         case .dragStarted:
             guard isVisible, state != .carried else { return [] }
             wakeAt = nil
+            returnTo = nil
+            jump = nil
+            if perch.kind != .ground {
+                perch = .ground(groundLine)
+                line = groundLine
+            }
             state = .carried
             return []
         case .dragged(let p):
@@ -159,8 +202,79 @@ public struct CrabBrain: Sendable {
             guard state == .carried else { return [] }
             position.x = line.clamp(position.x)
             fallSpeed = 0
+            throwVX = 0
+            bounces = 0
             if position.y <= line.y { return land(now: now) }
             state = .falling
+            return []
+        case .thrown(let velocity):
+            guard state == .carried else { return [] }
+            position.x = line.clamp(position.x)
+            fallSpeed = -velocity.dy
+            throwVX = velocity.dx
+            bounces = 1
+            state = .falling
+            return []
+        case .perches(let list):
+            candidates = list.filter { $0.kind != .glass }
+            if case .clinging = state, let back = returnTo, !list.contains(where: { $0.kind == back.perch.kind }) {
+                returnTo = (.ground(groundLine), back.x)
+            }
+            guard isVisible, case .windowTop = perch.kind, !list.contains(where: { $0.kind == perch.kind }),
+                  ![.carried, .jumping, .falling, .clinging].contains(state) else { return [] }
+            perch = .ground(groundLine)
+            line = groundLine
+            position.x = line.clamp(position.x)
+            fallSpeed = 0
+            throwVX = 0
+            bounces = 0
+            if position.y <= line.y { return land(now: now) }
+            state = .falling
+            return []
+        case .jump(let target, let x):
+            guard isVisible, ![.carried, .falling, .jumping].contains(state) else { return [] }
+            startJump(to: target, x: x, now: now)
+            return []
+        case .cling(let point):
+            guard isVisible, state != .carried else { return [] }
+            if state != .clinging, !(state == .jumping && jumpTarget.kind == .glass) {
+                returnTo = (perch, position.x)
+            }
+            if state == .falling { returnTo = (.ground(groundLine), position.x) }
+            startJump(to: .glass(at: point), x: point.x, now: now)
+            return []
+        case .toGround:
+            guard isVisible, shellReadiness == .needsGround else { return [] }
+            returnTo = nil
+            startJump(to: .ground(groundLine), x: position.x, now: now)
+            return []
+        case .letGo:
+            guard state == .clinging || (state == .jumping && jumpTarget.kind == .glass) else { return [] }
+            let back = returnTo ?? (.ground(groundLine), position.x)
+            returnTo = nil
+            startJump(to: back.perch, x: back.x, now: now)
+            return []
+        case .sleepAt(let x):
+            droneAsleep = true
+            sleepX = x
+            wakeAt = nil
+            guard isVisible, canReact || state == .petted || state == .clinging else { return [] }
+            if perch.kind != .ground {
+                returnTo = nil
+                startJump(to: .ground(groundLine), x: x, now: now)
+                purpose = .sleep
+            } else {
+                goToSleep(now: now)
+            }
+            return []
+        case .sidestep(let cursorX):
+            guard isVisible, isCalm, !quiet else { return [] }
+            let direction: CGFloat = position.x >= cursorX ? 1 : -1
+            var target = line.clamp(position.x + direction * Self.sidestepDistance)
+            if abs(target - position.x) < 1 { target = line.clamp(position.x - direction * Self.sidestepDistance) }
+            guard abs(target - position.x) >= 1 else { return [] }
+            purpose = .wander
+            state = .walking(to: target)
             return []
         case .tick:
             let dt = min(Self.maxStep, max(0, now - (lastTick ?? now)))
@@ -189,7 +303,39 @@ public struct CrabBrain: Sendable {
         case .falling:
             fallSpeed += Self.gravity * CGFloat(dt)
             position.y -= fallSpeed * CGFloat(dt)
-            return position.y <= line.y ? land(now: now) : []
+            if throwVX != 0 { position.x = line.clamp(position.x + throwVX * CGFloat(dt)) }
+            guard position.y <= line.y else { return [] }
+            if bounces > 0, fallSpeed > 0 {
+                bounces -= 1
+                position.y = line.y
+                fallSpeed = -fallSpeed * Self.bounceDamping
+                throwVX *= 0.6
+                return [.land]
+            }
+            return land(now: now)
+        case .jumping:
+            guard let jump else {
+                state = .idle
+                return []
+            }
+            let t = now - jumpStart
+            position = jump.position(at: t)
+            guard t >= jump.duration else { return [] }
+            self.jump = nil
+            perch = jumpTarget
+            line = jumpTarget.line
+            position = jump.to
+            idleSince = now
+            if jumpTarget.kind == .glass {
+                state = .clinging
+            } else if purpose == .sleep {
+                state = .sleeping
+            } else {
+                settle(now: now)
+            }
+            return [.land]
+        case .clinging:
+            return []
         case .waving, .clapping:
             if now >= stateUntil { settle(now: now) }
             return []
@@ -201,6 +347,14 @@ public struct CrabBrain: Sendable {
         case .idle:
             if tryWave(now: now) { return [] }
             guard !quiet else { return [] }
+            if jumps, now >= nextJumpAt {
+                nextJumpAt = now + CrabJump.nextDelay(using: &rng)
+                let options = candidates.filter { $0.kind != perch.kind }
+                if let target = options.randomElement(using: &rng) {
+                    startJump(to: target, x: .random(in: target.line.minX...target.line.maxX, using: &rng), now: now)
+                    return []
+                }
+            }
             if now >= restUntil {
                 return startWalk(to: CrabWalkPlanner.target(from: position.x, line: line, using: &rng), purpose: .wander, now: now, dt: dt)
             }
@@ -253,7 +407,29 @@ public struct CrabBrain: Sendable {
         return true
     }
 
+    private mutating func startJump(to target: CrabPerch, x: CGFloat, now: TimeInterval) {
+        let end = CGPoint(x: target.line.clamp(x), y: target.line.y)
+        jump = CrabJump(from: position, to: end)
+        jumpStart = now
+        jumpTarget = target
+        purpose = .wander
+        wakeAt = nil
+        fallSpeed = 0
+        state = .jumping
+    }
+
     private mutating func goToSleep(now: TimeInterval) {
+        if let sleepX, !quiet {
+            let target = line.clamp(sleepX)
+            if abs(target - position.x) < 0.5 {
+                position.x = target
+                state = .sleeping
+            } else {
+                purpose = .sleep
+                state = .walking(to: target)
+            }
+            return
+        }
         guard !quiet, let droneX = drone?.x else {
             state = .sleeping
             return
@@ -286,6 +462,8 @@ public struct CrabBrain: Sendable {
     private mutating func land(now: TimeInterval) -> [CrabEffect] {
         position.y = line.y
         fallSpeed = 0
+        throwVX = 0
+        bounces = 0
         settle(now: now)
         return [.land]
     }
@@ -294,6 +472,12 @@ public struct CrabBrain: Sendable {
         let was = isVisible
         change(&self)
         guard isVisible != was else { return [] }
+        if perch.kind != .ground || state == .jumping {
+            perch = .ground(groundLine)
+            line = groundLine
+            jump = nil
+            returnTo = nil
+        }
         position = CGPoint(x: line.clamp(position.x), y: line.y)
         wakeAt = nil
         fallSpeed = 0

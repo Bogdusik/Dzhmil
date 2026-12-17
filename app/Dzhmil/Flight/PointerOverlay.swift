@@ -66,10 +66,10 @@ final class PointerOverlay {
         }
     }
 
-    func showArrow(from droneCenter: CGPoint) {
+    func showArrow(from droneCenter: CGPoint, radius: CGFloat? = nil) {
         guard isVisible else { return }
         let drone = CGPoint(x: droneCenter.x - origin.x, y: droneCenter.y - origin.y)
-        guard let straight = PointerLayout.arrow(from: drone, to: target, droneRadius: Self.droneRadius, ringRadius: Self.ringRadius + 10) else { return }
+        guard let straight = PointerLayout.arrow(from: drone, to: target, droneRadius: radius ?? Self.droneRadius, ringRadius: Self.ringRadius + 10) else { return }
         let control = PointerLayout.arcControl(from: straight.start, to: straight.end)
         let curve = CGMutablePath()
         curve.move(to: straight.start)

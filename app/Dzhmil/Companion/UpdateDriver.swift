@@ -39,7 +39,7 @@ final class UpdateDriver {
         Task {
             defer { checking = false }
             let found = await refresh()
-            guard !companion.director.machine.pendingConfirmation, !companion.isListening else { return }
+            guard !companion.stage.machine.pendingConfirmation, !companion.isListening else { return }
             let language = companion.language
             if let available {
                 offer(available)
@@ -86,7 +86,7 @@ final class UpdateDriver {
     }
 
     private func offerIfWelcome() {
-        let director = companion.director
+        let director = companion.stage
         guard companion.settings.checkForUpdates, let available,
               schedule.shouldAsk(about: available.version, current: current, now: Date(), calendar: .current),
               !companion.isBusy, !director.isHidden, !director.machine.quiet, !director.machine.fullscreen,
@@ -97,7 +97,7 @@ final class UpdateDriver {
     private func offer(_ release: Release) {
         schedule.asked(about: release.version, at: Date())
         if let data = try? JSONEncoder().encode(schedule) { UserDefaults.standard.set(data, forKey: Self.key) }
-        _ = companion.director.send(.userActive)
+        _ = companion.stage.send(.userActive)
         companion.offerUpdate(companion.language.pick("A new version of me is out: \(release.version). Will you update me?",
                                                       "Вышла моя новая версия \(release.version). Обновишь меня?"))
     }

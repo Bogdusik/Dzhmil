@@ -69,7 +69,8 @@ Dzhmil (from the Ukrainian word for "bumblebee") hovers over your windows, perch
 | **Remembers** | "Remember that my interview is on Thursday" adds a line to your profile; "forget the interview" removes it. You can read and edit everything it remembers. |
 | **Feels alive** | Eyes follow the cursor, idle gestures, patrols and window-perching when you're away, emotions acted out mid-sentence, a startle when the cursor whizzes past. Throw it and it glides and steadies itself; rub it and it purrs and lets out a heart. |
 | **Hornet** | Ask Dzhmil to transform, or pick it in the menu: it unfolds into a fighter jet, races around the screen for half a minute and folds back into a drone. It never takes your clicks, and talking to it brings it straight back. |
-| **Your colours** | Pick the body, arm and propeller colours separately, from presets or any colour; the eyes, the pointer and the bubble buttons follow the body. |
+| **Krabik** | A pixel crab that can be your assistant instead of the drone (Assistant ▸ Krabik). It walks the Dock edge, jumps onto window tops and the top of the screen, clings to the glass to point at things and holds its speech bubble in its claws. Its transformation is Shell: it tucks in and ricochets around the screen. The other character can stay on as a friend (Show Friend). |
+| **Your colours** | Pick the drone's body, arm and propeller colours and Krabik's shell, claw and leg colours, from presets or any colour; the pointer and the bubble buttons follow the assistant's body. |
 | **English or Russian** | Choose the language in Settings: it listens, replies, speaks and asks for confirmation in it. Menus and settings stay in English. |
 | **Asks to be updated** | When a new release is out, Dzhmil says so and opens the download page if you agree. |
 | **Your choice of AI** | Claude by default; ChatGPT, Gemini, OpenRouter or a free local model through Ollama in Settings. Paste any key and Dzhmil recognises the provider. |

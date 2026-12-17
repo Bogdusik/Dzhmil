@@ -3,14 +3,14 @@ import DzhmilCore
 
 @MainActor
 final class BubbleConfirmer: ConfirmationProvider {
-    private weak var director: DroneDirector?
+    weak var stage: (any CharacterStage)?
     private var gate = ConfirmationGate()
     private var continuation: CheckedContinuation<Bool, Never>?
     private var answering = false
     var showBubble: ((Bubble?) -> Void)?
 
-    init(director: DroneDirector) {
-        self.director = director
+    init(stage: any CharacterStage) {
+        self.stage = stage
     }
 
     var currentID: Int? { gate.currentID }
@@ -40,7 +40,7 @@ final class BubbleConfirmer: ConfirmationProvider {
             old.resume(returning: false)
         }
         continuation = c
-        director?.send(.confirmationRequested)
+        stage?.send(.confirmationRequested)
         showBubble?(.confirm(request))
         NSSound(named: "Tink")?.play()
     }
@@ -54,8 +54,8 @@ final class BubbleConfirmer: ConfirmationProvider {
         guard gate.resolve(id: id), let c = continuation else { return }
         continuation = nil
         answering = false
-        if case .confirm? = director?.model.bubble { showBubble?(nil) }
-        director?.send(.confirmationResolved)
+        if case .confirm? = stage?.model.bubble { showBubble?(nil) }
+        stage?.send(.confirmationResolved)
         c.resume(returning: yes)
     }
 }

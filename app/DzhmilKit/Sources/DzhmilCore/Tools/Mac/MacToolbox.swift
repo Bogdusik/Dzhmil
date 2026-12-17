@@ -8,6 +8,7 @@ public enum MacToolbox {
                            clipboard: (any ClipboardReader)? = nil,
                            beforeClipboard: @escaping @Sendable () async -> Bool = { true },
                            transform: (@Sendable () async -> Bool)? = nil,
+                           transformCharacter: AssistantCharacter = .drone,
                            strategy: StrategyStore? = nil,
                            now: @escaping @Sendable () -> Date = { Date() }) -> [any Tool] {
         var tools: [any Tool] = [
@@ -28,7 +29,7 @@ public enum MacToolbox {
             tools.append(RememberTool(profile: profile))
             tools.append(ForgetTool(profile: profile))
         }
-        if let transform { tools.append(TransformTool(transform: transform)) }
+        if let transform { tools.append(TransformTool(transform: transform, character: transformCharacter)) }
         if let strategy, strategy.exists {
             tools.append(TradingStrategyTool(store: strategy, now: now))
             tools.append(TradeMathTool())
