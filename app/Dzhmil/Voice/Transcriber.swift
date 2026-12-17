@@ -8,7 +8,7 @@ actor Transcriber {
 
     private let model: String
     private var pipe: WhisperKit?
-    private var loading: Task<Void, Error>?
+    private var loader: HearingLoader?
 
     init(model: String = Transcriber.defaultModel) {
         self.model = model
@@ -21,26 +21,33 @@ actor Transcriber {
         return false
     }
 
+    private var hearing: HearingLoader {
+        if let loader { return loader }
+        let created = HearingLoader { [weak self] in try await self?.load() }
+        loader = created
+        return created
+    }
+
+    func startLoading() async -> HearingLoader.Status {
+        await hearing.start()
+    }
+
     func prepare() async throws {
-        if pipe != nil { return }
-        if let loading {
-            try await loading.value
-            return
-        }
-        let task = Task { try await self.load() }
-        loading = task
-        do {
-            try await task.value
-        } catch {
-            loading = nil
-            throw error
-        }
+        try await hearing.waitUntilReady()
     }
 
     private func load() async throws {
-        try FileManager.default.createDirectory(at: Self.modelsDirectory, withIntermediateDirectories: true)
-        let config = WhisperKitConfig(model: model, downloadBase: Self.modelsDirectory, verbose: false, logLevel: .error, prewarm: true, load: true, download: true)
-        pipe = try await WhisperKit(config)
+        let started = Date()
+        Log.app.notice("Hearing: loading \(self.model, privacy: .public)")
+        do {
+            try FileManager.default.createDirectory(at: Self.modelsDirectory, withIntermediateDirectories: true)
+            let config = WhisperKitConfig(model: model, downloadBase: Self.modelsDirectory, verbose: false, logLevel: .error, prewarm: true, load: true, download: true)
+            pipe = try await WhisperKit(config)
+            Log.app.notice("Hearing: ready after \(Date().timeIntervalSince(started), format: .fixed(precision: 0))s")
+        } catch {
+            Log.app.error("Hearing: load failed after \(Date().timeIntervalSince(started), format: .fixed(precision: 0))s: \(error.localizedDescription, privacy: .public)")
+            throw error
+        }
     }
 
     func transcribe(_ samples: [Float], language: Language = .english) async throws -> String {

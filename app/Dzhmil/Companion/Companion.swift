@@ -173,6 +173,11 @@ final class Companion {
         language.pick("Downloading my hearing. This happens once and takes a few minutes…", "Скачиваю свой слух. Это нужно один раз и займёт несколько минут…")
     }
 
+    private var warmingUpNotice: String {
+        language.pick("My hearing is still warming up. The first start after an install or update can take a few minutes, so type to me meanwhile.",
+                      "Мой слух ещё просыпается. Первый запуск после установки или обновления может занять несколько минут, а пока напиши мне.")
+    }
+
     private var notHeardMessage: String { language.pick("Sorry, I didn't catch that.", "Прости, не расслышал.") }
 
     func start() {
@@ -397,7 +402,7 @@ final class Companion {
     }
 
     private func prepareHearing() {
-        Task.detached(priority: .utility) { [transcriber] in try? await transcriber.prepare() }
+        Task.detached(priority: .utility) { [transcriber] in _ = await transcriber.startLoading() }
     }
 
     func pttUp() {
@@ -420,9 +425,18 @@ final class Companion {
         let generation = utteranceGeneration
         let confirmID = answeringConfirmation
         let language = self.language
-        let notice = downloadNotice
-        if !Transcriber.isModelDownloaded, confirmID == nil { show(.text(notice)) }
         Task {
+            let hearing = VoiceHearing.decide(await transcriber.startLoading(), modelDownloaded: Transcriber.isModelDownloaded)
+            guard hearing == .transcribe else {
+                Log.app.notice("Voice: hearing not ready (\(String(describing: hearing), privacy: .public)), turn dropped")
+                guard generation == utteranceGeneration else { return }
+                confirmer.stopAnswering()
+                _ = stage.send(.failed)
+                say(hearing == .downloading ? downloadNotice : warmingUpNotice)
+                finishAnimation()
+                return
+            }
+            Log.app.notice("Voice: transcribing")
             let raw: String
             do {
                 raw = try await transcriber.transcribe(samples, language: language)
@@ -435,8 +449,10 @@ final class Companion {
                 finishAnimation()
                 return
             }
-            guard generation == utteranceGeneration, !gate.isDown else { return }
-            if model.bubble == .text(notice) { show(nil) }
+            guard generation == utteranceGeneration, !gate.isDown else {
+                Log.app.notice("Voice: transcript dropped, a newer turn started")
+                return
+            }
             guard let text = TranscriptFilter.clean(raw) else {
                 Log.app.notice("Voice: transcript of \(raw.count) characters had nothing usable")
                 notHeard()
