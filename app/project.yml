@@ -35,8 +35,8 @@ targets:
       path: Dzhmil/Info.plist
       properties:
         CFBundleDisplayName: Dzhmil
-        CFBundleShortVersionString: "0.6.0"
-        CFBundleVersion: "9"
+        CFBundleShortVersionString: "0.7.0"
+        CFBundleVersion: "10"
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.productivity
         LSMinimumSystemVersion: "15.0"
