@@ -63,6 +63,7 @@ final class CrabDirector: NSObject, CharacterStage {
     private var pointingAt: CGPoint?
     private var arrowShown = false
     private var holdingPaper = false
+    private var pendingShell: (() -> Void)?
     private var idleAnimator = IdleAnimator()
     private var nextGestureAt = Date().addingTimeInterval(10)
     private var lastMouse: (point: CGPoint, time: TimeInterval)?
@@ -129,6 +130,7 @@ final class CrabDirector: NSObject, CharacterStage {
 
     func stop() {
         guard isEnabled else { return }
+        pendingShell = nil
         clearPointer()
         isEnabled = false
         timer?.invalidate()
@@ -227,6 +229,7 @@ final class CrabDirector: NSObject, CharacterStage {
         guard hidden != isHidden else { return }
         isHidden = hidden
         if hidden {
+            pendingShell = nil
             clearPointer()
             stopPetting()
             if machine.state == .sleeping { send(.userActive) }
@@ -291,14 +294,44 @@ final class CrabDirector: NSObject, CharacterStage {
     }
 
     func clearPointer() {
+        guard dropPointer() else { return }
+        sendCrab(.letGo)
+        updateBrainQuiet()
+    }
+
+    @discardableResult
+    private func dropPointer() -> Bool {
         let was = pointingAt != nil
         pointingAt = nil
         arrowShown = false
         pointer.hide()
         view?.setPointing(side: nil)
-        guard was else { return }
-        sendCrab(.letGo)
-        updateBrainQuiet()
+        return was
+    }
+
+    func whenReadyForShell(_ start: @escaping () -> Void) {
+        guard role == .assistant, brain != nil else { return start() }
+        if dropPointer() { updateBrainQuiet() }
+        pendingShell = start
+        checkShellLaunch()
+    }
+
+    func cancelShellLaunch() {
+        pendingShell = nil
+    }
+
+    private func checkShellLaunch() {
+        guard pendingShell != nil, let brain else { return }
+        switch brain.shellReadiness {
+        case .ready:
+            let start = pendingShell
+            pendingShell = nil
+            start?()
+        case .needsGround:
+            sendCrab(.toGround)
+        case .waiting:
+            break
+        }
     }
 
     func renderImage() -> NSImage? {
@@ -441,6 +474,7 @@ final class CrabDirector: NSObject, CharacterStage {
         if role == .assistant {
             updateBrainQuiet()
             sync()
+            checkShellLaunch()
         }
         guard let brain, brain.isVisible, let crabPanel else { return }
         let mouse = NSEvent.mouseLocation

@@ -14,6 +14,7 @@ public enum CrabEvent: Equatable, Sendable {
     case tick
     case perches([CrabPerch]), jump(to: CrabPerch, x: CGFloat), cling(at: CGPoint), letGo
     case thrown(CGVector), sleepAt(CGFloat), sidestep(awayFrom: CGFloat)
+    case toGround
 }
 
 public enum CrabEffect: Equatable, Sendable {
@@ -94,6 +95,17 @@ public struct CrabBrain: Sendable {
     }
 
     public var isWatching: Bool { state == .watching }
+
+    public enum ShellReadiness: Equatable, Sendable { case ready, waiting, needsGround }
+
+    public var shellReadiness: ShellReadiness {
+        switch state {
+        case .carried, .falling: .waiting
+        case .jumping: jumpTarget.orientation == .ground ? .waiting : .needsGround
+        case .clinging: .needsGround
+        default: perch.orientation == .ground ? .ready : .needsGround
+        }
+    }
 
     public mutating func handle(_ event: CrabEvent, now: TimeInterval) -> [CrabEffect] {
         switch event {
@@ -230,6 +242,11 @@ public struct CrabBrain: Sendable {
             }
             if state == .falling { returnTo = (.ground(groundLine), position.x) }
             startJump(to: .glass(at: point), x: point.x, now: now)
+            return []
+        case .toGround:
+            guard isVisible, shellReadiness == .needsGround else { return [] }
+            returnTo = nil
+            startJump(to: .ground(groundLine), x: position.x, now: now)
             return []
         case .letGo:
             guard state == .clinging || (state == .jumping && jumpTarget.kind == .glass) else { return [] }

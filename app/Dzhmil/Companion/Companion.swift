@@ -119,6 +119,7 @@ final class Companion {
     var isTransformed: Bool { hornet.isActive || shell.isActive }
 
     func abortTransformation() {
+        crab.cancelShellLaunch()
         hornet.abort()
         shell.abort()
     }
@@ -132,16 +133,24 @@ final class Companion {
         guard canTransform else { return }
         show(nil)
         if stage === crab {
-            let center = stage.center
-            stage.setTransformed(true)
-            shell.start(atFeet: CGPoint(x: center.x, y: center.y - CrabLayerView.crabRect.height / 2), look: settings.crabLook,
-                        soundOn: settings.hornetSound)
+            crab.whenReadyForShell { [weak self] in self?.startShell() }
             return
         }
         guard let image = stage.renderImage() else { return }
         let center = stage.center
         stage.setTransformed(true)
         hornet.start(at: center, droneImage: image, soundOn: settings.hornetSound)
+    }
+
+    private func startShell() {
+        guard stage === crab, canTransform else {
+            speaker.pitch = 1
+            return
+        }
+        let center = stage.center
+        stage.setTransformed(true)
+        shell.start(atFeet: CGPoint(x: center.x, y: center.y - CrabLayerView.crabRect.height / 2), look: settings.crabLook,
+                    soundOn: settings.hornetSound)
     }
 
     func announceTransformation() {
